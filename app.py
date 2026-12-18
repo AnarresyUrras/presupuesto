@@ -263,6 +263,10 @@ class H(BaseHTTPRequestHandler):
             elif u.path == '/api/tags':
                 ts = {t for x in c.execute("SELECT tags FROM tx WHERE tags<>''").fetchall() for t in x[0].split(',') if t}
                 return self.out(sorted(ts))
+            elif u.path == '/api/unassigned':
+                return self.out({table: [dict(row) for row in c.execute(f'SELECT * FROM {table} ORDER BY id')
+                                         if not assigned(row['kind'], row['account'], row['dest'])]
+                                 for table in ('tx', 'rec')})
             elif u.path == '/api/networth':
                 return self.out(networth(c))
             elif u.path in ('/api/budget', '/api/balance', '/api/rule', '/api/goal', '/api/rec'):
@@ -283,6 +287,24 @@ class H(BaseHTTPRequestHandler):
                 cg, tg = apply_rules(c, b['concept'], b['category'].strip(), b.get('tags', ''))
                 c.execute("INSERT INTO tx(date,kind,category,concept,amount,tags,account,dest,created) VALUES(?,?,?,?,?,?,?,?,?)",
                           (b['date'], b['kind'], cg, b['concept'], b['amount'], tg, b['account'], b['dest'], now()))
+            elif p == '/api/assign_accounts':
+                table = b.get('table')
+                ids = b.get('ids')
+                account = b.get('account')
+                dest = b.get('dest')
+                if (table not in ('tx', 'rec') or not isinstance(ids, list) or not ids
+                        or any(type(i) is not int for i in ids)
+                        or not isinstance(account, str) or not isinstance(dest, str)):
+                    return self.out({'error': 'Selección inválida.'}, status=400)
+                rows = [c.execute(f'SELECT * FROM {table} WHERE id=?', (i,)).fetchone()
+                        for i in dict.fromkeys(ids)]
+                if any(row is None or assigned(row['kind'], row['account'], row['dest'])
+                       or not assigned(row['kind'], account, dest) for row in rows):
+                    return self.out({'error': 'Revisa las cuentas y los movimientos seleccionados.'}, status=400)
+                for row in rows:
+                    c.execute(f'UPDATE {table} SET account=?, dest=? WHERE id=?',
+                              (account.strip(), dest.strip() if row['kind'] == 'ahorro' else '', row['id']))
+                return self.out({'ok': 1, 'updated': len(rows)})
             elif p == '/api/import':
                 try:
                     raw = base64.b64decode(b['data'])
