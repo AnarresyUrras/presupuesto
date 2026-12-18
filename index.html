@@ -151,7 +151,7 @@ async function patri(){const [N,R]=await Promise.all([api('networth'),api('balan
  const tot=ds.map((_,i)=>ac.reduce((s,a)=>s+N.accounts[a][i],0));
  const lk=(N.locked||[]).filter(a=>ac.includes(a)),L=ds.map((_,i)=>lk.reduce((s,a)=>s+N.accounts[a][i],0)),k=(t,v)=>`<div class="card"><small>${t}</small><b>${eur(v)}</b></div>`;
  $('#pk').innerHTML=ds.length?k('Patrimonio total a '+ds.at(-1),tot.at(-1))+(lk.length?k('Disponible',tot.at(-1)-L.at(-1))+k('No disponible',L.at(-1)):'')+(ds.length>1?k('Variación desde '+ds[0],tot.at(-1)-tot[0]):''):'';
- $('#pa').innerHTML='<b>Saldo actual por cuenta</b><table>'+ac.map(a=>`<tr><td>${esc(a)}<td>${eur(N.accounts[a].at(-1))}</tr>`).join('')+'</table><p class="mu">Último saldo guardado más los movimientos posteriores con esa cuenta.</p>';$('#pa').insertAdjacentHTML('beforeend',`<p role="alert">${N.unassigned_count||0} movimientos pendientes de asignar, excluidos del patrimonio.</p><button onclick="showAssignments()">Asignar cuentas pendientes</button><div id="assignmentPanel"></div>`);ACS=ac;$('#pf').innerHTML=ac.length?'<span class="mu">Cuentas cuyo dinero no puedes usar:</span>'+ac.map((a,i)=>`<label><input type="checkbox" ${lk.includes(a)?'checked':''} onchange="lockAcct(${i},this.checked)"> ${esc(a)}</label>`).join(''):'';
+ $('#pa').innerHTML='<b>Saldo actual por cuenta</b><table>'+ac.map(a=>`<tr><td>${esc(a)}<td>${eur(N.accounts[a].at(-1))}</tr>`).join('')+'</table><p class="mu">Saldo calculado a partir de los movimientos y los saldos registrados.</p>';const pending=await api('unassigned');if(pending.tx.length||pending.rec.length)$('#pa').insertAdjacentHTML('beforeend',`<p role="alert">${pending.tx.length} movimientos y ${pending.rec.length} recurrentes pendientes de asignar. Los movimientos sin cuenta no se incluyen en el patrimonio.</p><button class="b" onclick="showAssignments()">Asignar cuentas pendientes</button><div id="assignmentPanel"></div>`);ACS=ac;$('#pf').innerHTML=ac.length?'<span class="mu">Cuentas cuyo dinero no puedes usar:</span>'+ac.map((a,i)=>`<label><input type="checkbox" ${lk.includes(a)?'checked':''} onchange="lockAcct(${i},this.checked)"> ${esc(a)}</label>`).join(''):'';
  mk('c5','bar',{labels:ds,datasets:ac.map((a,i)=>({label:a,data:N.accounts[a],backgroundColor:PAL[i%PAL.length]}))},{scales:{x:{stacked:true},y:{stacked:true}}});
  $('#pl').innerHTML=R.slice().sort((a,b)=>a.date<b.date?1:-1).map(x=>`<tr><td>${x.date}<td>${esc(x.account)}<td>${eur(x.amount)}<td>${X('',`D('balance',${x.id}).then(patri)`)}</tr>`).join('')||'<tr><td class="mu">Guarda un saldo por cuenta o importa la hoja «Saldo total».</tr>';}
 async function showAssignments(){
@@ -170,7 +170,7 @@ async function assignSelected(table){
  if(!ids.length||!account){error.textContent='Selecciona registros e indica una cuenta.';return;}
  const result=await api('assign_accounts',J('POST',{table,ids,account,dest}));
  if(result.error){error.textContent=result.error;return;}
- await patri();await showAssignments();
+ await patri();if($('#assignmentPanel'))await showAssignments();
 }
 let ACS=[];async function lockAcct(i,v){await Q('acct',{name:ACS[i],locked:v?1:0});patri();}
 async function addBal(){const b={date:$('#bd').value,account:$('#ba').value.trim(),amount:parseFloat($('#bv').value.replace(',','.'))};if(!b.account||isNaN(b.amount))return;await Q('balance',b);$('#bv').value='';patri();}
