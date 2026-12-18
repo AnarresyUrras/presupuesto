@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Presupuesto</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#eef1f5;--fg:#14213d;--card:#fff;--bd:#d5dbe5;--in:#2f5fd0;--out:#c8453a;--mu:#68738a}
+@media(prefers-color-scheme:dark){:root{--bg:#12161f;--fg:#e8ecf4;--card:#1b212d;--bd:#2d3647;--in:#6f97ff;--out:#ff8176;--mu:#93a0b8}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+nav{display:flex;gap:6px;padding:12px 20px;border-bottom:1px solid var(--bd);background:var(--card)}
+nav button{border:0;background:none;color:var(--mu);font:inherit;font-weight:600;padding:6px 14px;border-radius:6px;cursor:pointer}
+nav button.on{background:var(--fg);color:var(--bg)}
+section{padding:20px;max-width:1300px;margin:auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:14px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:14px;margin-top:14px}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.k b{display:block;font-size:26px;font-variant-numeric:tabular-nums;margin-top:2px}
+small,.mu{color:var(--mu)}
+.w{position:relative;height:290px}
+input,select,button.b{font:inherit;padding:7px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--fg)}
+button.b{background:var(--fg);color:var(--bg);border:0;font-weight:600;cursor:pointer}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+table{width:100%;border-collapse:collapse}
+td,th{padding:6px 8px;border-bottom:1px solid var(--bd);text-align:left}
+td:nth-child(5){text-align:right;font-variant-numeric:tabular-nums}
+.pos{color:var(--in)}.neg{color:var(--out)}
+td button{border:0;background:none;color:var(--mu);cursor:pointer;font:inherit}
+h3{margin:18px 0 8px}
+.bar{height:10px;background:var(--bd);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%}
+</style></head><body>
+<nav><button id="t-d" onclick="tab('d')">Dashboard</button><button id="t-m" onclick="tab('m')">Movimientos</button><button id="t-b" onclick="tab('b')">Presupuesto</button><button id="t-p" onclick="tab('p')">Patrimonio</button><button id="t-o" onclick="tab('o')">Objetivos</button><button id="t-i" onclick="tab('i')">Ajustes</button></nav>
+
+<section id="d" hidden>
+ <div class="row"><select id="yy" onchange="draw()"></select>
+ <select id="mm" onchange="draw()"><option value="">Todo el año</option></select></div>
+ <div class="k" id="kpi"></div>
+ <div class="g">
+  <div class="card"><b>Gasto por categoría</b><div class="w"><canvas id="c1"></canvas></div></div>
+  <div class="card"><b>Ingresos y gastos por mes</b><div class="w"><canvas id="c2"></canvas></div></div>
+  <div class="card"><b>Evolución de las 5 categorías principales</b><div class="w"><canvas id="c3"></canvas></div></div>
+  <div class="card"><b>Gasto mensual, año contra año</b><div class="w"><canvas id="c4"></canvas></div></div>
+ </div>
+</section>
+
+<section id="m" hidden>
+ <div class="card row">
+  <input id="fd" type="date"><select id="fk"><option>gasto</option><option>ingreso</option><option>ahorro</option></select>
+  <input id="fc" list="dl" placeholder="Categoría"><input id="fn" placeholder="Concepto" size="24"><input id="ft" placeholder="Etiquetas (coma)" size="14"><input id="fx" list="da" value="" size="7" title="Cuenta de la que se descuenta (vacío = no afecta al patrimonio)"><datalist id="da"></datalist>
+  <input id="fa" placeholder="Importe" size="9" onkeydown="if(event.key=='Enter')add()">
+  <button class="b" onclick="add()">Añadir</button><datalist id="dl"></datalist>
+ </div>
+ <div class="row"><input id="mon" type="month" onchange="list()"><select id="tf" onchange="list()"><option value="">Todas las etiquetas</option></select><span class="mu" id="tot"></span></div>
+ <div class="card"><table><thead><tr><th>Fecha<th>Tipo<th>Categoría<th>Concepto<th>Importe<th></thead><tbody id="tb"></tbody></table></div>
+</section>
+
+<section id="b" hidden>
+ <div class="row"><input id="bm" type="month" onchange="budget()"><span class="mu">Límite mensual por categoría, comparado con lo gastado ese mes.</span></div>
+ <div class="card"><table><thead><tr><th>Categoría<th>Límite mensual<th><th>Gastado</thead><tbody id="bl"></tbody></table></div>
+</section>
+<section id="p" hidden>
+ <div class="card row"><input id="bd" type="date"><input id="ba" placeholder="Cuenta"><input id="bv" placeholder="Saldo" size="10" onkeydown="if(event.key=='Enter')addBal()"><button class="b" onclick="addBal()">Guardar saldo</button></div>
+ <div class="k" id="pk"></div>
+ <div class="card row" id="pf" style="margin-top:14px"></div>
+ <div class="g"><div class="card"><b>Patrimonio por cuenta</b><div class="w"><canvas id="c5"></canvas></div></div>
+ <div class="card" id="pa"></div>
+ <div class="card"><b>Saldos guardados (de partida)</b><table><thead><tr><th>Fecha<th>Cuenta<th>Saldo<th></thead><tbody id="pl"></tbody></table></div></div>
+</section>
+<section id="o" hidden>
+ <div class="card row"><input id="gn" placeholder="Objetivo (viaje, fondo de emergencia…)" size="28"><input id="gt" placeholder="Meta €" size="9"><input id="gd" type="date" title="Fecha límite (opcional)"><button class="b" onclick="addGoal()">Crear objetivo</button></div>
+ <div class="g" id="gl"></div>
+</section>
+<section id="i" hidden>
+ <div class="card">
+  <b>Importar tu Excel de presupuesto</b><p class="mu">Descárgalo de Google Sheets (Archivo → Descargar → .xlsx) y súbelo. Lee las hojas 2024, 2025, 2026… y crea un movimiento por categoría y mes. Si hay una hoja «Saldo total», importa también los saldos por cuenta. Importarlo otra vez reemplaza lo importado antes.</p>
+  <div class="row"><input id="file" type="file" accept=".xlsx"><button class="b" onclick="upload()">Importar</button></div><div id="res"></div>
+ </div>
+ <h3>Borrar datos</h3>
+ <div class="card row"><button class="b" onclick="wipe('imports')">Borrar lo importado</button><button class="b" onclick="wipe('all')" style="background:var(--out)">Borrar todo</button><span class="mu">«Lo importado» son los datos que vinieron de Excel; los fijos y lo escrito a mano se conservan.</span></div>
+ <h3>Gastos e ingresos fijos</h3>
+ <div class="card"><p class="mu">Se crean solos cada mes desde el mes indicado. Al borrar uno se quitan también sus movimientos de este mes en adelante. «Destino» (solo ahorro) es la cuenta que recibe el dinero.</p>
+  <div class="row"><select id="rk"><option>gasto</option><option>ingreso</option><option>ahorro</option></select><input id="rg" list="dl" placeholder="Categoría"><input id="rn" placeholder="Concepto" size="22"><input id="ra" placeholder="Importe" size="8"><input id="rd" type="number" min="1" max="31" value="1" style="width:64px" title="Día del mes"><input id="rx" list="da" value="" size="7" title="Cuenta"><input id="ry" list="da" placeholder="Destino" size="9"><input id="rs" type="month" title="Desde"><button class="b" onclick="addRec()">Añadir</button></div><div id="rl"></div></div>
+ <h3>Reglas automáticas</h3>
+ <div class="card"><p class="mu">Al añadir un movimiento sin categoría, si el concepto contiene el texto, se asignan la categoría y las etiquetas.</p>
+  <div class="row"><input id="rp" placeholder="Concepto contiene…"><input id="rc" list="dl" placeholder="Categoría"><input id="rt" placeholder="Etiquetas (coma)"><button class="b" onclick="addRule()">Añadir regla</button><button class="b" onclick="applyRules()">Aplicar a lo existente</button></div><div id="rr"></div></div>
+ <h3>Renombrar o fusionar categoría</h3>
+ <div class="card row"><select id="cs"></select><input id="nw" placeholder="Nuevo nombre (si ya existe, se fusionan)"><button class="b" onclick="ren()">Aplicar</button></div>
+</section>
+
+<script>
+const $=s=>document.querySelector(s),api=(p,o)=>fetch('/api/'+p,o).then(r=>r.json());
+const J=(m,b)=>({method:m,headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+const eur=n=>n.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const MN='Ene Feb Mar Abr May Jun Jul Ago Sep Oct Nov Dic'.split(' ');
+const PAL=['#2f5fd0','#e08a1e','#2a9d8f','#c8453a','#8e5cb5','#6b7a90','#b5a02a','#d6609a','#4aa3df','#7aa63a'];
+let S=[],CH={};
+MN.forEach((m,i)=>$('#mm').add(new Option(m,String(i+1).padStart(2,'0'))));
+const LD=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};$('#fd').value=LD();$('#mon').value=$('#fd').value.slice(0,7);$('#bd').value=$('#fd').value;$('#bm').value=$('#mon').value;
+function tab(n){document.querySelectorAll('section').forEach(s=>s.hidden=s.id!=n);
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.id=='t-'+n));
+ ({d:dash,m:list,b:budget,p:patri,o:goals,i:settings})[n]();}
+function mk(id,type,data,opt={}){CH[id]?.destroy();CH[id]=new Chart($('#'+id),{type,data,options:{maintainAspectRatio:false,...opt}})}
+async function dash(){S=await api('summary');const ys=[...new Set(S.map(r=>r.y))].sort().reverse(),c=$('#yy').value;
+ $('#yy').innerHTML=ys.map(y=>`<option>${y}</option>`).join('');if(ys.includes(c))$('#yy').value=c;draw();}
+function draw(){
+ const y=$('#yy').value,mo=$('#mm').value,R=S.filter(r=>r.y==y),per=R.filter(r=>!mo||r.m==mo);
+ const sm=(a,f)=>a.filter(f).reduce((s,r)=>s+r.t,0),I=sm(per,r=>r.kind=='ingreso'),G=sm(per,r=>r.kind=='gasto');
+ $('#kpi').innerHTML=[['Ingresos',eur(I)],['Gastos',eur(G)],['Ingresos − gastos',eur(I-G)],['Ahorro e inversión',eur(sm(per,r=>r.kind=='ahorro'))],['Tasa de ahorro',I?Math.round((I-G)/I*100)+' %':'–']]
+  .map(([a,b])=>`<div class="card"><small>${a}</small><b>${b}</b></div>`).join('');
+ const bc={};per.filter(r=>r.kind=='gasto').forEach(r=>bc[r.category]=(bc[r.category]||0)+r.t);
+ const cs=Object.entries(bc).sort((a,b)=>b[1]-a[1]);
+ mk('c1','doughnut',{labels:cs.map(c=>c[0]),datasets:[{data:cs.map(c=>Math.round(c[1])),backgroundColor:cs.map((_,i)=>PAL[i%PAL.length])}]},{plugins:{legend:{position:'right'}}});
+ const mm=k=>MN.map((_,i)=>Math.round(sm(R,r=>r.kind==k&&+r.m==i+1)));
+ mk('c2','bar',{labels:MN,datasets:[{label:'Ingresos',data:mm('ingreso'),backgroundColor:PAL[0]},{label:'Gastos',data:mm('gasto'),backgroundColor:PAL[3]}]});
+ mk('c3','line',{labels:MN,datasets:cs.slice(0,5).map((c,i)=>({label:c[0],borderColor:PAL[i],backgroundColor:PAL[i],tension:.3,
+  data:MN.map((_,j)=>Math.round(sm(R,r=>r.kind=='gasto'&&r.category==c[0]&&+r.m==j+1)))}))});
+ const ys=[...new Set(S.map(r=>r.y))].sort();
+ mk('c4','line',{labels:MN,datasets:ys.map((yy,i)=>({label:yy,borderColor:PAL[i],backgroundColor:PAL[i],tension:.3,
+  data:MN.map((_,j)=>Math.round(sm(S,r=>r.y==yy&&r.kind=='gasto'&&+r.m==j+1)))}))});
+}
+async function cats(){const c=await api('cats');$('#dl').innerHTML=c.map(x=>`<option value="${esc(x)}">`).join('');
+ $('#cs').innerHTML=c.map(x=>`<option>${esc(x)}</option>`).join('');}
+async function list(){const tg=$('#tf').value,r=await api(tg?'tx?tag='+encodeURIComponent(tg):'tx?month='+$('#mon').value);cats();tagsel();
+ $('#tot').textContent=`${r.length} movimientos · gastos ${eur(r.filter(x=>x.kind=='gasto').reduce((s,x)=>s+x.amount,0))}`;
+ $('#tb').innerHTML=r.map(x=>`<tr><td>${x.date}<td>${x.kind}<td>${esc(x.category)}<td>${esc(x.concept)} <small>${esc(x.tags||'')}${x.account?' · '+esc(x.account):''}</small><td class="${x.kind=='ingreso'?'pos':x.kind=='gasto'?'neg':''}">${eur(x.amount)}<td><button onclick="del(${x.id})" title="Eliminar">✕</button></tr>`).join('')||'<tr><td class="mu">Sin movimientos este mes.</tr>';}
+async function add(){const b={date:$('#fd').value,kind:$('#fk').value,category:$('#fc').value.trim(),account:$('#fx').value.trim(),tags:$('#ft').value.replace(/\s*,\s*/g,',').trim(),concept:$('#fn').value.trim(),amount:parseFloat($('#fa').value.replace(',','.'))};
+ if(!(b.amount>0))return;await api('tx',J('POST',b));$('#fn').value=$('#fa').value=$('#ft').value='';$('#mon').value=b.date.slice(0,7);list();}
+async function del(id){await api('tx/'+id,{method:'DELETE'});list();}
+async function upload(){const f=$('#file').files[0];if(!f){$('#res').textContent='Elige un archivo .xlsx.';return}
+ const u=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));
+ const r=await api('import',J('POST',{data:btoa(s)}));
+ $('#res').textContent=r.error||`Importados ${r.n} movimientos de ${r.years.join(', ')||'ningún año'}${r.bal?` y ${r.bal} saldos`:''}.`;cats();}
+async function wipe(scope){if(!confirm(scope=='all'?'¿Borrar TODOS los movimientos, incluidos los manuales?':'¿Borrar todo lo importado? Lo escrito a mano se conserva.'))return;
+ await api('wipe',J('POST',{scope}));$('#res').textContent='Datos borrados.';cats();}
+async function ren(){const n=$('#nw').value.trim();if(!n)return;await api('rename',J('POST',{old:$('#cs').value,new:n}));$('#nw').value='';cats();}
+const Q=(p,b)=>api(p,J('POST',b)),D=(t,id)=>api(t+'/'+id,{method:'DELETE'});
+const X=(t,f)=>`<button onclick="${f}" title="Eliminar" style="border:0;background:none;color:var(--mu);cursor:pointer">✕</button>`;
+async function accsel(){const a=[...new Set((await api('balance')).map(b=>b.account))];$('#da').innerHTML=a.map(x=>`<option value="${esc(x)}">`).join('')}
+async function tagsel(){accsel();const t=await api('tags'),c=$('#tf').value;$('#tf').innerHTML='<option value="">Todas las etiquetas</option>'+t.map(x=>`<option>${esc(x)}</option>`).join('');$('#tf').value=c;}
+let CATS=[];
+async function budget(){const [S2,B]=await Promise.all([api('summary'),api('budget')]);
+ const m=$('#bm').value||$('#mon').value,[y,mo]=m.split('-'),bm=Object.fromEntries(B.map(b=>[b.category,b.amount])),sp={};
+ S2.filter(r=>r.y==y&&r.m==mo&&r.kind=='gasto').forEach(r=>sp[r.category]=(sp[r.category]||0)+r.t);
+ CATS=[...new Set([...Object.keys(bm),...Object.keys(sp)])].sort();
+ $('#bl').innerHTML=CATS.map((c,i)=>{const a=bm[c]||0,s=sp[c]||0,p=a?s/a:0;
+  return `<tr><td>${esc(c)}<td><input type="number" value="${a||''}" placeholder="Sin límite" style="width:110px" onchange="setB(this,${i})"><td style="width:35%">${a?`<div class="bar"><i style="width:${Math.min(p*100,100)}%;background:${p>1?'var(--out)':p>.8?'#e08a1e':'var(--in)'}"></i></div>`:''}<td>${eur(s)}${a?` <small>de ${eur(a)} · ${Math.round(p*100)} %</small>`:''}</tr>`}).join('')||'<tr><td class="mu">Sin gastos todavía.</tr>';}
+async function setB(el,i){await Q('budget',{category:CATS[i],amount:parseFloat(el.value)||0});budget();}
+async function patri(){const [N,R]=await Promise.all([api('networth'),api('balance')]),ds=N.dates,ac=Object.keys(N.accounts);
+ const tot=ds.map((_,i)=>ac.reduce((s,a)=>s+N.accounts[a][i],0));
+ const lk=(N.locked||[]).filter(a=>ac.includes(a)),L=ds.map((_,i)=>lk.reduce((s,a)=>s+N.accounts[a][i],0)),k=(t,v)=>`<div class="card"><small>${t}</small><b>${eur(v)}</b></div>`;
+ $('#pk').innerHTML=ds.length?k('Patrimonio total a '+ds.at(-1),tot.at(-1))+(lk.length?k('Disponible',tot.at(-1)-L.at(-1))+k('No disponible',L.at(-1)):'')+(ds.length>1?k('Variación desde '+ds[0],tot.at(-1)-tot[0]):''):'';
+ $('#pa').innerHTML='<b>Saldo actual por cuenta</b><table>'+ac.map(a=>`<tr><td>${esc(a)}<td>${eur(N.accounts[a].at(-1))}</tr>`).join('')+'</table><p class="mu">Último saldo guardado más los movimientos posteriores con esa cuenta.</p>';ACS=ac;$('#pf').innerHTML=ac.length?'<span class="mu">Cuentas cuyo dinero no puedes usar:</span>'+ac.map((a,i)=>`<label><input type="checkbox" ${lk.includes(a)?'checked':''} onchange="lockAcct(${i},this.checked)"> ${esc(a)}</label>`).join(''):'';
+ mk('c5','bar',{labels:ds,datasets:ac.map((a,i)=>({label:a,data:N.accounts[a],backgroundColor:PAL[i%PAL.length]}))},{scales:{x:{stacked:true},y:{stacked:true}}});
+ $('#pl').innerHTML=R.slice().sort((a,b)=>a.date<b.date?1:-1).map(x=>`<tr><td>${x.date}<td>${esc(x.account)}<td>${eur(x.amount)}<td>${X('',`D('balance',${x.id}).then(patri)`)}</tr>`).join('')||'<tr><td class="mu">Guarda un saldo por cuenta o importa la hoja «Saldo total».</tr>';}
+let ACS=[];async function lockAcct(i,v){await Q('acct',{name:ACS[i],locked:v?1:0});patri();}
+async function addBal(){const b={date:$('#bd').value,account:$('#ba').value.trim(),amount:parseFloat($('#bv').value.replace(',','.'))};if(!b.account||isNaN(b.amount))return;await Q('balance',b);$('#bv').value='';patri();}
+async function goals(){const G=await api('goal');
+ $('#gl').innerHTML=G.map(g=>{const p=g.target?g.saved/g.target:0,left=Math.max(g.target-g.saved,0);let h='';
+  if(g.deadline&&left>0){const n=Math.max(1,Math.ceil((new Date(g.deadline)-new Date())/2.63e9));h=` · ${eur(left/n)} al mes hasta el ${g.deadline}`}
+  return `<div class="card"><div class="row" style="justify-content:space-between;margin:0"><b>${esc(g.name)}</b>${X('',`D('goal',${g.id}).then(goals)`)}</div><div class="bar" style="margin:8px 0"><i style="width:${Math.min(p*100,100)}%;background:var(--in)"></i></div><span>${eur(g.saved)} de ${eur(g.target)} (${Math.round(p*100)} %)</span><small>${left>0?` · faltan ${eur(left)}${h}`:' · Conseguido'}</small><div class="row" style="margin:8px 0 0"><input id="ga${g.id}" placeholder="Importe" size="8"><button class="b" onclick="goalAdd(${g.id})">Añadir al objetivo</button></div></div>`}).join('')||'<p class="mu">Todavía no tienes objetivos. Crea el primero arriba.</p>';}
+async function goalAdd(id){const a=parseFloat($('#ga'+id).value.replace(',','.'));if(isNaN(a))return;await Q('goal_add',{id,amount:a});goals();}
+async function addGoal(){const t=parseFloat($('#gt').value.replace(',','.')),n=$('#gn').value.trim();if(!n||!(t>0))return;await Q('goal',{name:n,target:t,deadline:$('#gd').value});$('#gn').value=$('#gt').value='';goals();}
+function settings(){cats();rules();recs();}
+async function rules(){const R=await api('rule');$('#rr').innerHTML=R.map(r=>`<div class="row" style="margin:4px 0">«${esc(r.pattern)}» → <b>${esc(r.category||'—')}</b> <small>${esc(r.tags||'')}</small>${X('',`D('rule',${r.id}).then(rules)`)}</div>`).join('');}
+async function addRule(){const b={pattern:$('#rp').value.trim(),category:$('#rc').value.trim(),tags:$('#rt').value.replace(/\s*,\s*/g,',').trim()};if(!b.pattern||(!b.category&&!b.tags))return;await Q('rule',b);$('#rp').value=$('#rc').value=$('#rt').value='';rules();}
+async function applyRules(){const r=await Q('apply_rules',{});$('#res').textContent=`Reglas aplicadas a ${r.n} movimientos.`;}
+async function recs(){accsel();const R=await api('rec');
+ if(!$('#rs').value){const n=new Date();n.setMonth(n.getMonth()+1,1);$('#rs').value=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')}
+ const t=k=>R.filter(r=>r.kind==k).reduce((s,r)=>s+r.amount,0);
+ $('#rl').innerHTML=R.map(r=>`<div class="row" style="margin:4px 0"><b>${esc(r.concept)}</b> ${eur(r.amount)} <small>${r.kind} · ${esc(r.category)} · día ${r.day} · ${esc(r.account||'sin cuenta')}${r.dest?' → '+esc(r.dest):''} · desde ${r.start}</small>${X('',`D('rec',${r.id}).then(recs)`)}</div>`).join('')
+  +(R.length?`<p class="mu">Al mes: ingresos ${eur(t('ingreso'))} · gastos ${eur(t('gasto'))} · ahorro ${eur(t('ahorro'))}</p>`:'');}
+async function addRec(){const b={kind:$('#rk').value,category:$('#rg').value.trim()||'Sin categoría',concept:$('#rn').value.trim(),amount:parseFloat($('#ra').value.replace(',','.')),day:parseInt($('#rd').value)||1,account:$('#rx').value.trim(),dest:$('#ry').value.trim(),start:$('#rs').value};
+ if(!b.concept||!(b.amount>0))return;await Q('rec',b);$('#rn').value=$('#ra').value=$('#ry').value='';recs();}
+tab('d');
+</script></body></html>

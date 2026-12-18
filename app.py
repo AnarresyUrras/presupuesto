@@ -1,0 +1,348 @@
+from contextlib import contextmanager
+import sqlite3, json, re, io, base64, os, subprocess, webbrowser, datetime, calendar
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DB = os.path.join(BASE, 'presupuesto.db')
+PORT = 8766
+URL = f'http://127.0.0.1:{PORT}'
+
+
+@contextmanager
+def db():
+    connection = sqlite3.connect(DB)
+    try:
+        connection.row_factory = sqlite3.Row
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
+def now():
+    return datetime.datetime.now().isoformat(timespec='seconds')
+
+
+def next_month():
+    t = datetime.date.today()
+    return f'{t.year + (t.month == 12)}-{t.month % 12 + 1:02d}'
+
+
+def generate(c):
+    """Crea los movimientos fijos que falten, de cada mes desde su inicio hasta el mes actual."""
+    cur = datetime.date.today().strftime('%Y-%m')
+    for r in c.execute("SELECT * FROM rec").fetchall():
+        y, m = map(int, r['start'].split('-'))
+        while f'{y}-{m:02d}' <= cur:
+            ym = f'{y}-{m:02d}'
+            if not c.execute("SELECT 1 FROM tx WHERE rec_id=? AND substr(date,1,7)=?", (r['id'], ym)).fetchone():
+                d = min(r['day'], calendar.monthrange(y, m)[1])
+                c.execute("INSERT INTO tx(date,kind,category,concept,amount,source,account,dest,rec_id,tags,created) "
+                          "VALUES(?,?,?,?,?,'fijo',?,?,?,'',?)",
+                          (f'{ym}-{d:02d}', r['kind'], r['category'], r['concept'], r['amount'],
+                           r['account'], r['dest'], r['id'], now()))
+            y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    c.commit()
+
+
+def networth(c):
+    """Último saldo guardado de cada cuenta + movimientos con cuenta posteriores a ese saldo."""
+    today = datetime.date.today().isoformat()
+    snaps = c.execute("SELECT date,account,amount,created FROM balance ORDER BY date, id").fetchall()
+    if not snaps:
+        return {'dates': [], 'accounts': {}}
+    accts = {}
+    for sn in snaps:
+        accts.setdefault(sn['account'].strip().lower(), sn['account'].strip())
+    first = snaps[0]['date']
+    dates = {sn['date'] for sn in snaps} | {today}
+    y, m = int(first[:4]), int(first[5:7])
+    while f'{y}-{m:02d}' <= today[:7]:
+        e = f'{y}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}'
+        if first <= e <= today:
+            dates.add(e)
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    dates = sorted(d for d in dates if d >= first)
+    txs = c.execute("SELECT date,kind,amount,created,lower(trim(account)) a,lower(trim(dest)) d FROM tx "
+                    "WHERE account<>'' OR dest<>''").fetchall()
+    out = {}
+    for k, name in accts.items():
+        ss = [x for x in snaps if x['account'].strip().lower() == k]
+        vals = []
+        for d in dates:
+            prev = [x for x in ss if x['date'] <= d]
+            if not prev:
+                vals.append(0)
+                continue
+            v = prev[-1]['amount']
+            for t in txs:
+                s0 = prev[-1]
+                after = t['date'] > s0['date'] or (t['date'] == s0['date'] and
+                                                   (t['created'] or '') > (s0['created'] or ''))
+                if after and t['date'] <= d:
+                    if t['a'] == k:
+                        v += t['amount'] if t['kind'] == 'ingreso' else -t['amount']
+                    if t['d'] == k and t['kind'] == 'ahorro':
+                        v += t['amount']
+            vals.append(round(v, 2))
+        out[name] = vals
+    lk = {r['name'] for r in c.execute("SELECT name FROM acct WHERE locked=1").fetchall()}
+    return {'dates': dates, 'accounts': out, 'locked': [n for k, n in accts.items() if k in lk]}
+
+
+def init():
+    with db() as c:
+        c.execute('''CREATE TABLE IF NOT EXISTS tx(id INTEGER PRIMARY KEY, date TEXT, kind TEXT,
+            category TEXT, concept TEXT, amount REAL, source TEXT DEFAULT 'manual')''')
+        c.executescript('''CREATE TABLE IF NOT EXISTS budget(category TEXT PRIMARY KEY, amount REAL);
+            CREATE TABLE IF NOT EXISTS balance(id INTEGER PRIMARY KEY, date TEXT, account TEXT, amount REAL, source TEXT DEFAULT 'manual');
+            CREATE TABLE IF NOT EXISTS rule(id INTEGER PRIMARY KEY, pattern TEXT, category TEXT, tags TEXT);
+            CREATE TABLE IF NOT EXISTS goal(id INTEGER PRIMARY KEY, name TEXT, target REAL, saved REAL DEFAULT 0, deadline TEXT);''')
+        try:
+            c.execute("ALTER TABLE tx ADD COLUMN tags TEXT DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
+        c.execute('''CREATE TABLE IF NOT EXISTS rec(id INTEGER PRIMARY KEY, kind TEXT, category TEXT, concept TEXT,
+            amount REAL, day INTEGER, account TEXT, dest TEXT, start TEXT)''')
+        for col in ("account TEXT DEFAULT ''", "dest TEXT DEFAULT ''", "rec_id INTEGER"):
+            try:
+                c.execute("ALTER TABLE tx ADD COLUMN " + col)
+            except sqlite3.OperationalError:
+                pass
+        try:  # momento de creación: decide si un movimiento del mismo día va antes o después de un saldo
+            c.execute("ALTER TABLE tx ADD COLUMN created TEXT")
+            c.execute("UPDATE tx SET created=? WHERE IFNULL(account,'')<>''", (now(),))
+        except sqlite3.OperationalError:
+            pass
+        try:
+            c.execute("ALTER TABLE balance ADD COLUMN created TEXT")
+        except sqlite3.OperationalError:
+            pass
+        c.execute("CREATE TABLE IF NOT EXISTS acct(name TEXT PRIMARY KEY, locked INTEGER DEFAULT 0)")
+
+
+def apply_rules(c, concept, category, tags):
+    for r in c.execute("SELECT * FROM rule ORDER BY id").fetchall():
+        if r['pattern'].lower() in (concept or '').lower():
+            if not category or category == 'Sin categoría':
+                category = r['category'] or category
+            t = [x.strip() for x in ((tags or '') + ',' + (r['tags'] or '')).split(',') if x.strip()]
+            tags = ','.join(dict.fromkeys(t))
+    return category or 'Sin categoría', tags or ''
+
+
+MES = {m: i + 1 for i, m in enumerate('ene feb mar abr may jun jul ago sep oct nov dic'.split())}
+MES.update(jan=1, apr=4, aug=8, dec=12)
+
+
+def sdate(v):
+    if isinstance(v, (datetime.datetime, datetime.date)):
+        return v.strftime('%Y-%m-%d')
+    m = re.fullmatch(r'(\d{1,2})\s*/\s*([A-Za-z]{3})\w*\s*/\s*(\d{4})', str(v or '').strip())
+    if m and m[2].lower() in MES:
+        return f'{m[3]}-{MES[m[2].lower()]:02d}-{int(m[1]):02d}'
+
+
+def parse_saldo(data):
+    """Hoja 'Saldo total': fila de fechas arriba, una fila por cuenta."""
+    from openpyxl import load_workbook
+    ws = next((w for w in load_workbook(io.BytesIO(data), data_only=True) if w.title.strip().lower() == 'saldo total'), None)
+    if not ws:
+        return []
+    rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    dates, out = {}, []
+    for r in rows:
+        if not dates:
+            dates = {i: sdate(v) for i, v in enumerate(r) if i and sdate(v)}
+            continue
+        lab = str(r[0] or '').strip()
+        if lab and not lab.lower().startswith('total'):
+            for i, d in dates.items():
+                n = num(r[i]) if i < len(r) else None
+                if n is not None:
+                    out.append((d, lab, n))
+    return out
+
+
+def num(v):
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str):
+        s = re.sub(r'[€\s*]', '', v)
+        if re.fullmatch(r'-?\d{1,3}(\.\d{3})+(,\d+)?', s):
+            return float(s.replace('.', '').replace(',', '.'))
+        if re.fullmatch(r'-?\d+([.,]\d+)?', s):
+            return float(s.replace(',', '.'))
+    return None
+
+
+def parse(data):
+    """Hojas '2024', '2025'... (plantilla Vertex42): bloques en MAYÚSCULAS (INCOME, HOME EXPENSES...),
+    una fila por categoría y 12 columnas de meses. Crea un movimiento por categoría y mes."""
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(data), data_only=True)
+    out, years = [], []
+    for ws in wb:
+        t = ws.title.strip()
+        if not re.fullmatch(r'20\d\d', t):
+            continue
+        years.append(t)
+        sec = None
+        for row in ws.iter_rows(values_only=True):
+            row = list(row) + [None] * 13
+            lab = str(row[0] or '').strip()
+            if not lab:
+                continue
+            if lab.isupper() and len(lab) > 3 and all(v in (None, '') for v in row[1:]):
+                sec = lab
+                continue
+            if sec is None or re.match(r'(Total|Starting|NET|Projected)', lab, re.I):
+                continue
+            kind = 'ingreso' if sec == 'INCOME' else 'ahorro' if sec == 'SAVINGS' else 'gasto'
+            name = f'Otros ({sec.title()})' if lab.lower() in ('other', 'otros') else lab
+            for m in range(12):
+                n = num(row[m + 1])
+                if n:
+                    out.append((f'{t}-{m + 1:02d}-01', kind, name, 'Total del mes (importado)', n, f'resumen:{t}'))
+    return out, years
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def out(self, o, ct='application/json'):
+        b = o if isinstance(o, bytes) else json.dumps(o).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', ct)
+        self.send_header('Content-Length', str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def body(self):
+        return json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        with db() as c:
+            if u.path.startswith('/api/'):
+                generate(c)
+            if u.path == '/':
+                return self.out(open(os.path.join(BASE, 'index.html'), 'rb').read(), 'text/html; charset=utf-8')
+            if u.path == '/api/summary':
+                r = c.execute("SELECT substr(date,1,4) y, substr(date,6,2) m, kind, category, SUM(amount) t "
+                              "FROM tx GROUP BY 1,2,3,4").fetchall()
+            elif u.path == '/api/tx':
+                if q.get('tag'):
+                    r = c.execute("SELECT * FROM tx WHERE (','||IFNULL(tags,'')||',') LIKE ? ORDER BY date DESC, id DESC",
+                                  ('%,' + q['tag'][0] + ',%',)).fetchall()
+                else:
+                    r = c.execute("SELECT * FROM tx WHERE substr(date,1,7)=? ORDER BY date DESC, id DESC",
+                                  (q.get('month', [''])[0],)).fetchall()
+            elif u.path == '/api/cats':
+                r = c.execute("SELECT DISTINCT category FROM tx ORDER BY 1").fetchall()
+                return self.out([x[0] for x in r])
+            elif u.path == '/api/tags':
+                ts = {t for x in c.execute("SELECT tags FROM tx WHERE tags<>''").fetchall() for t in x[0].split(',') if t}
+                return self.out(sorted(ts))
+            elif u.path == '/api/networth':
+                return self.out(networth(c))
+            elif u.path in ('/api/budget', '/api/balance', '/api/rule', '/api/goal', '/api/rec'):
+                r = c.execute(f"SELECT * FROM {u.path[5:]} ORDER BY 1").fetchall()
+            else:
+                return self.out([])
+            self.out([dict(x) for x in r])
+
+    def do_POST(self):
+        p, b = self.path, self.body()
+        with db() as c:
+            if p == '/api/tx':
+                cg, tg = apply_rules(c, b['concept'], b['category'].strip(), b.get('tags', ''))
+                c.execute("INSERT INTO tx(date,kind,category,concept,amount,tags,account,created) VALUES(?,?,?,?,?,?,?,?)",
+                          (b['date'], b['kind'], cg, b['concept'], b['amount'], tg, b.get('account', ''), now()))
+            elif p == '/api/import':
+                try:
+                    raw = base64.b64decode(b['data'])
+                    rows, years, bal = *parse(raw), parse_saldo(raw)
+                except Exception as e:
+                    return self.out({'error': f'No se pudo leer el archivo (¿es .xlsx?): {e}'})
+                if not years and not bal:
+                    return self.out({'error': 'No encuentro hojas con nombre de año (2024, 2025...).'})
+                c.executemany("DELETE FROM tx WHERE source=?", [(f'resumen:{y}',) for y in years])
+                c.executemany("INSERT INTO tx(date,kind,category,concept,amount,source) VALUES(?,?,?,?,?,?)", rows)
+                if bal:
+                    c.execute("DELETE FROM balance WHERE source='import'")
+                    c.executemany("INSERT INTO balance(date,account,amount,source) VALUES(?,?,?,'import')", bal)
+                return self.out({'n': len(rows), 'years': years, 'bal': len(bal)})
+            elif p == '/api/wipe':
+                c.execute("DELETE FROM tx" if b['scope'] == 'all' else
+                          "DELETE FROM tx WHERE source LIKE 'resumen:%' OR source LIKE 'import:%'")
+                if b['scope'] == 'all':
+                    c.execute("DELETE FROM rec")
+                c.execute("DELETE FROM balance" if b['scope'] == 'all' else "DELETE FROM balance WHERE source<>'manual'")
+                try:
+                    c.execute("DELETE FROM pending")
+                except sqlite3.OperationalError:
+                    pass
+            elif p == '/api/budget':
+                c.execute("DELETE FROM budget WHERE category=?", (b['category'],))
+                if b['amount'] > 0:
+                    c.execute("INSERT INTO budget VALUES(?,?)", (b['category'], b['amount']))
+            elif p == '/api/balance':
+                c.execute("INSERT INTO balance(date,account,amount,created) VALUES(?,?,?,?)", (b['date'], b['account'], b['amount'], now()))
+            elif p == '/api/rule':
+                c.execute("INSERT INTO rule(pattern,category,tags) VALUES(?,?,?)", (b['pattern'], b['category'], b['tags']))
+            elif p == '/api/apply_rules':
+                n = 0
+                for t in c.execute("SELECT id,concept,category,tags FROM tx").fetchall():
+                    cg, tg = apply_rules(c, t['concept'], t['category'], t['tags'] or '')
+                    if (cg, tg) != (t['category'], t['tags'] or ''):
+                        c.execute("UPDATE tx SET category=?, tags=? WHERE id=?", (cg, tg, t['id']))
+                        n += 1
+                return self.out({'n': n})
+            elif p == '/api/goal':
+                c.execute("INSERT INTO goal(name,target,deadline) VALUES(?,?,?)", (b['name'], b['target'], b['deadline']))
+            elif p == '/api/goal_add':
+                c.execute("UPDATE goal SET saved=saved+? WHERE id=?", (b['amount'], b['id']))
+            elif p == '/api/acct':
+                c.execute("INSERT OR REPLACE INTO acct VALUES(?,?)", (b['name'].strip().lower(), b['locked']))
+            elif p == '/api/rec':
+                c.execute("INSERT INTO rec(kind,category,concept,amount,day,account,dest,start) VALUES(?,?,?,?,?,?,?,?)",
+                          (b['kind'], b['category'], b['concept'], b['amount'], b['day'], b['account'], b['dest'],
+                           b.get('start') or next_month()))
+                generate(c)
+            elif p == '/api/rename':
+                c.execute("UPDATE tx SET category=? WHERE category=?", (b['new'].strip(), b['old']))
+        self.out({'ok': 1})
+
+    def do_DELETE(self):
+        _, t, i = self.path.strip('/').split('/')
+        if t in ('tx', 'balance', 'rule', 'goal', 'rec'):
+            with db() as c:
+                if t == 'rec':
+                    c.execute("DELETE FROM tx WHERE rec_id=? AND substr(date,1,7)>=?",
+                              (i, datetime.date.today().strftime('%Y-%m')))
+                c.execute(f"DELETE FROM {t} WHERE id=?", (i,))
+        self.out({'ok': 1})
+
+
+def open_window():
+    try:
+        subprocess.Popen(f'start msedge --app={URL}', shell=True)
+    except Exception:
+        webbrowser.open(URL)
+
+
+if __name__ == '__main__':
+    init()
+    try:
+        srv = ThreadingHTTPServer(('127.0.0.1', PORT), H)
+    except OSError:
+        open_window()
+        raise SystemExit
+    open_window()
+    srv.serve_forever()
