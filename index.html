@@ -151,9 +151,27 @@ async function patri(){const [N,R]=await Promise.all([api('networth'),api('balan
  const tot=ds.map((_,i)=>ac.reduce((s,a)=>s+N.accounts[a][i],0));
  const lk=(N.locked||[]).filter(a=>ac.includes(a)),L=ds.map((_,i)=>lk.reduce((s,a)=>s+N.accounts[a][i],0)),k=(t,v)=>`<div class="card"><small>${t}</small><b>${eur(v)}</b></div>`;
  $('#pk').innerHTML=ds.length?k('Patrimonio total a '+ds.at(-1),tot.at(-1))+(lk.length?k('Disponible',tot.at(-1)-L.at(-1))+k('No disponible',L.at(-1)):'')+(ds.length>1?k('Variación desde '+ds[0],tot.at(-1)-tot[0]):''):'';
- $('#pa').innerHTML='<b>Saldo actual por cuenta</b><table>'+ac.map(a=>`<tr><td>${esc(a)}<td>${eur(N.accounts[a].at(-1))}</tr>`).join('')+'</table><p class="mu">Último saldo guardado más los movimientos posteriores con esa cuenta.</p>';if(N.unassigned_count)$('#pa').insertAdjacentHTML('beforeend',`<p role="alert">${N.unassigned_count} movimientos pendientes de asignar, excluidos del patrimonio.</p>`);ACS=ac;$('#pf').innerHTML=ac.length?'<span class="mu">Cuentas cuyo dinero no puedes usar:</span>'+ac.map((a,i)=>`<label><input type="checkbox" ${lk.includes(a)?'checked':''} onchange="lockAcct(${i},this.checked)"> ${esc(a)}</label>`).join(''):'';
+ $('#pa').innerHTML='<b>Saldo actual por cuenta</b><table>'+ac.map(a=>`<tr><td>${esc(a)}<td>${eur(N.accounts[a].at(-1))}</tr>`).join('')+'</table><p class="mu">Último saldo guardado más los movimientos posteriores con esa cuenta.</p>';$('#pa').insertAdjacentHTML('beforeend',`<p role="alert">${N.unassigned_count||0} movimientos pendientes de asignar, excluidos del patrimonio.</p><button onclick="showAssignments()">Asignar cuentas pendientes</button><div id="assignmentPanel"></div>`);ACS=ac;$('#pf').innerHTML=ac.length?'<span class="mu">Cuentas cuyo dinero no puedes usar:</span>'+ac.map((a,i)=>`<label><input type="checkbox" ${lk.includes(a)?'checked':''} onchange="lockAcct(${i},this.checked)"> ${esc(a)}</label>`).join(''):'';
  mk('c5','bar',{labels:ds,datasets:ac.map((a,i)=>({label:a,data:N.accounts[a],backgroundColor:PAL[i%PAL.length]}))},{scales:{x:{stacked:true},y:{stacked:true}}});
  $('#pl').innerHTML=R.slice().sort((a,b)=>a.date<b.date?1:-1).map(x=>`<tr><td>${x.date}<td>${esc(x.account)}<td>${eur(x.amount)}<td>${X('',`D('balance',${x.id}).then(patri)`)}</tr>`).join('')||'<tr><td class="mu">Guarda un saldo por cuenta o importa la hoja «Saldo total».</tr>';}
+async function showAssignments(){
+ const data=await api('unassigned'),panel=$('#assignmentPanel');
+ panel.innerHTML=['tx','rec'].map(table=>{
+ const rows=data[table];
+ return '<div class="card"><b>'+(table==='tx'?'Movimientos':'Recurrentes')+'</b>'+
+ (rows.length?rows.map(r=>`<label style="display:block"><input type="checkbox" data-assign="${table}" value="${r.id}"> ${esc(r.date||r.start||'')} · ${esc(r.kind)} · ${esc(r.concept||r.category||'')} · ${eur(r.amount)} · ${esc(r.account||'Sin cuenta')}${r.dest?' → '+esc(r.dest):''}</label>`).join('')+
+ `<div class="row"><input id="assign-${table}-account" list="da" placeholder="Cuenta" aria-label="Cuenta"><input id="assign-${table}-dest" list="da" placeholder="Destino (transferencias)" aria-label="Cuenta destino"><button onclick="assignSelected('${table}')">Asignar seleccionados</button></div><p id="assign-${table}-error" role="alert"></p>`:'<p>Sin registros pendientes.</p>')+'</div>';
+ }).join('');
+ await accsel();
+}
+async function assignSelected(table){
+ const ids=Array.from(document.querySelectorAll('input[data-assign="'+table+'"]:checked'),el=>Number(el.value));
+ const account=$('#assign-'+table+'-account').value.trim(),dest=$('#assign-'+table+'-dest').value.trim(),error=$('#assign-'+table+'-error');
+ if(!ids.length||!account){error.textContent='Selecciona registros e indica una cuenta.';return;}
+ const result=await api('assign_accounts',J('POST',{table,ids,account,dest}));
+ if(result.error){error.textContent=result.error;return;}
+ await patri();await showAssignments();
+}
 let ACS=[];async function lockAcct(i,v){await Q('acct',{name:ACS[i],locked:v?1:0});patri();}
 async function addBal(){const b={date:$('#bd').value,account:$('#ba').value.trim(),amount:parseFloat($('#bv').value.replace(',','.'))};if(!b.account||isNaN(b.amount))return;await Q('balance',b);$('#bv').value='';patri();}
 async function goals(){const G=await api('goal');
