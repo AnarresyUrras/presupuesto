@@ -51,7 +51,12 @@ def networth(c):
     today = datetime.date.today().isoformat()
     snaps = c.execute("SELECT date,account,amount,created FROM balance ORDER BY date, id").fetchall()
     if not snaps:
-        return {'dates': [], 'accounts': {}}
+        txs = c.execute("SELECT date,kind,amount FROM tx ORDER BY date,id").fetchall()
+        dates = sorted({t['date'] for t in txs if t['date'] <= today} | {today})
+        values = [round(sum(t['amount'] if t['kind'] == 'ingreso' else -t['amount']
+                            for t in txs if t['date'] <= d and t['kind'] in ('ingreso', 'gasto')), 2)
+                  for d in dates]
+        return {'dates': dates, 'accounts': {'Sin saldo inicial': values}, 'locked': []}
     accts = {}
     for sn in snaps:
         accts.setdefault(sn['account'].strip().lower(), sn['account'].strip())
