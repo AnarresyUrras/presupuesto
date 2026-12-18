@@ -46,54 +46,61 @@ def generate(c):
     c.commit()
 
 
+def assigned(kind, account, dest):
+    """Return whether a transaction has all required account assignments."""
+    a = (account or '').strip().lower()
+    d = (dest or '').strip().lower()
+    return bool(a and (kind in ('ingreso', 'gasto') or
+                       (kind == 'ahorro' and d and a != d)))
+
+
 def networth(c):
-    """Último saldo guardado de cada cuenta + movimientos con cuenta posteriores a ese saldo."""
+    """Reconcile each account against its latest snapshot, or start at zero."""
     today = datetime.date.today().isoformat()
-    snaps = c.execute("SELECT date,account,amount,created FROM balance ORDER BY date, id").fetchall()
-    if not snaps:
-        txs = c.execute("SELECT date,kind,amount FROM tx ORDER BY date,id").fetchall()
-        dates = sorted({t['date'] for t in txs if t['date'] <= today} | {today})
-        values = [round(sum(t['amount'] if t['kind'] == 'ingreso' else -t['amount']
-                            for t in txs if t['date'] <= d and t['kind'] in ('ingreso', 'gasto')), 2)
-                  for d in dates]
-        return {'dates': dates, 'accounts': {'Sin saldo inicial': values}, 'locked': []}
+    snaps = c.execute("SELECT * FROM balance WHERE date<=? ORDER BY date,id", (today,)).fetchall()
+    rows = c.execute("SELECT * FROM tx WHERE date<=? ORDER BY date,id", (today,)).fetchall()
+    txs = [t for t in rows if assigned(t['kind'], t['account'], t['dest'])]
     accts = {}
     for sn in snaps:
-        accts.setdefault(sn['account'].strip().lower(), sn['account'].strip())
-    first = snaps[0]['date']
-    dates = {sn['date'] for sn in snaps} | {today}
-    y, m = int(first[:4]), int(first[5:7])
+        name = (sn['account'] or '').strip()
+        if name:
+            accts.setdefault(name.lower(), name)
+    for t in txs:
+        for name in (t['account'], t['dest'] if t['kind'] == 'ahorro' else ''):
+            if name and name.strip():
+                accts.setdefault(name.strip().lower(), name.strip())
+    dates = {today} | {s['date'] for s in snaps} | {t['date'] for t in txs}
+    first = min(dates)
+    y, m = map(int, first[:7].split('-'))
     while f'{y}-{m:02d}' <= today[:7]:
-        e = f'{y}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}'
-        if first <= e <= today:
-            dates.add(e)
+        end = f'{y}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}'
+        if first <= end <= today:
+            dates.add(end)
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
-    dates = sorted(d for d in dates if d >= first)
-    txs = c.execute("SELECT date,kind,amount,created,lower(trim(account)) a,lower(trim(dest)) d FROM tx "
-                    "WHERE account<>'' OR dest<>''").fetchall()
+    dates = sorted(dates)
     out = {}
     for k, name in accts.items():
-        ss = [x for x in snaps if x['account'].strip().lower() == k]
+        ss = [s for s in snaps if (s['account'] or '').strip().lower() == k]
         vals = []
         for d in dates:
-            prev = [x for x in ss if x['date'] <= d]
-            if not prev:
-                vals.append(0)
-                continue
-            v = prev[-1]['amount']
+            prev = [s for s in ss if s['date'] <= d]
+            snapshot = prev[-1] if prev else None
+            value = snapshot['amount'] if snapshot else 0
             for t in txs:
-                s0 = prev[-1]
-                after = t['date'] > s0['date'] or (t['date'] == s0['date'] and
-                                                   (t['created'] or '') > (s0['created'] or ''))
-                if after and t['date'] <= d:
-                    if t['a'] == k:
-                        v += t['amount'] if t['kind'] == 'ingreso' else -t['amount']
-                    if t['d'] == k and t['kind'] == 'ahorro':
-                        v += t['amount']
-            vals.append(round(v, 2))
+                if t['date'] > d:
+                    continue
+                if snapshot and (t['date'], t['created'] or '') <= (snapshot['date'], snapshot['created'] or ''):
+                    continue
+                if t['account'].strip().lower() == k:
+                    value += t['amount'] if t['kind'] == 'ingreso' else -t['amount']
+                if t['kind'] == 'ahorro' and t['dest'].strip().lower() == k:
+                    value += t['amount']
+            vals.append(round(value, 2))
         out[name] = vals
-    lk = {r['name'] for r in c.execute("SELECT name FROM acct WHERE locked=1").fetchall()}
-    return {'dates': dates, 'accounts': out, 'locked': [n for k, n in accts.items() if k in lk]}
+    locked = {r['name'].strip().lower() for r in c.execute("SELECT name FROM acct WHERE locked=1")}
+    return {'dates': dates, 'accounts': out,
+            'locked': [name for k, name in accts.items() if k in locked],
+            'unassigned_count': len(rows) - len(txs)}
 
 
 def init():
