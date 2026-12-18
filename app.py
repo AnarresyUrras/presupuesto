@@ -33,6 +33,8 @@ def generate(c):
     """Crea los movimientos fijos que falten, de cada mes desde su inicio hasta el mes actual."""
     cur = datetime.date.today().strftime('%Y-%m')
     for r in c.execute("SELECT * FROM rec").fetchall():
+        if not assigned(r['kind'], r['account'], r['dest']):
+            continue
         y, m = map(int, r['start'].split('-'))
         while f'{y}-{m:02d}' <= cur:
             ym = f'{y}-{m:02d}'
@@ -226,9 +228,9 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def out(self, o, ct='application/json'):
+    def out(self, o, ct='application/json', status=200):
         b = o if isinstance(o, bytes) else json.dumps(o).encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header('Content-Type', ct)
         self.send_header('Content-Length', str(len(b)))
         self.end_headers()
@@ -272,10 +274,15 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         p, b = self.path, self.body()
         with db() as c:
+            if p in ('/api/tx', '/api/rec'):
+                if not assigned(b.get('kind'), b.get('account'), b.get('dest')):
+                    return self.out({'error': 'Selecciona las cuentas requeridas.'}, status=400)
+                b['account'] = b['account'].strip()
+                b['dest'] = (b.get('dest') or '').strip() if b['kind'] == 'ahorro' else ''
             if p == '/api/tx':
                 cg, tg = apply_rules(c, b['concept'], b['category'].strip(), b.get('tags', ''))
-                c.execute("INSERT INTO tx(date,kind,category,concept,amount,tags,account,created) VALUES(?,?,?,?,?,?,?,?)",
-                          (b['date'], b['kind'], cg, b['concept'], b['amount'], tg, b.get('account', ''), now()))
+                c.execute("INSERT INTO tx(date,kind,category,concept,amount,tags,account,dest,created) VALUES(?,?,?,?,?,?,?,?,?)",
+                          (b['date'], b['kind'], cg, b['concept'], b['amount'], tg, b['account'], b['dest'], now()))
             elif p == '/api/import':
                 try:
                     raw = base64.b64decode(b['data'])
