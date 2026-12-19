@@ -54,7 +54,7 @@ class AuthBrowserTests(unittest.TestCase):
                                 page.locator("#email").fill("new@example.test")
                                 expect(page.locator("#password")).to_be_hidden()
                                 page.locator("#submit").click()
-                                expect(page.locator("#status")).to_contain_text("Cuenta creada")
+                                expect(page.locator("#status")).to_contain_text("Si puedes registrarte")
                                 token = mail.call_args.args[1]
                                 page.goto(origin + "/verify#token=" + token)
                                 page.locator("#password").fill(password)
