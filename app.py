@@ -556,6 +556,11 @@ class H(BaseHTTPRequestHandler):
                 accounts = {k.lower(): v[-1] for k, v in networth(c)['accounts'].items()}
                 if not goal or account not in accounts:
                     return self.out({'error': 'Cuenta u objetivo inexistente.'}, status=400)
+                saved = goal['saved'] + c.execute(
+                    "SELECT COALESCE(SUM(amount),0) FROM goal_allocation WHERE goal_id=?", (goal_id,)).fetchone()[0]
+                remaining = max(0, round(goal['target'] - saved, 2))
+                if amount > 0 and round(amount, 2) > remaining:
+                    return self.out({'error': f'El objetivo admite como máximo {remaining:.2f} € adicionales.'}, status=400)
                 reserved = c.execute("SELECT COALESCE(SUM(amount),0) FROM goal_allocation WHERE account=?", (account,)).fetchone()[0]
                 allocated = c.execute("SELECT COALESCE(SUM(amount),0) FROM goal_allocation WHERE account=? AND goal_id=?", (account,goal_id)).fetchone()[0]
                 if (amount > 0 and round(reserved+amount,2) > round(accounts[account],2)
