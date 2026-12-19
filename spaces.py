@@ -97,3 +97,12 @@ class SpaceStore(UserStore):
                 (user_id, user_id))
             return conn.execute("SELECT id FROM spaces WHERE owner_id = ? AND kind = 'personal'",
                                 (user_id,)).fetchone()[0]
+
+    def create_shared_space_for_session(self, token, name):
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
+            raise ValueError("Invalid space name")
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            user_id = self._session_owner(conn, token)
+            return conn.execute("INSERT INTO spaces(owner_id, kind, name) VALUES (?, 'shared', ?)",
+                                (user_id, name.strip())).lastrowid
