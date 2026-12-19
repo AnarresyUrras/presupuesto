@@ -70,13 +70,17 @@ def _handle_auth(request, environ, method, path):
             return request.out({"error": "Too many attempts"}, status=429)
         try:
             email = normalize_email(body.get("email"))
+        except ValueError:
+            return request.out({"error": "Invalid email"}, status=400)
+        try:
             user_id = store.register(email, new_token())
         except ValueError:
-            return request.out({"error": "Invalid registration or account unavailable"}, status=400)
-        try:
-            send_account_email(email, store.issue(user_id, "verify"), "verify")
-        except (ValueError, RuntimeError):
-            return request.out({"error": "Mail delivery unavailable"}, status=503)
+            user_id = None
+        if user_id is not None:
+            try:
+                send_account_email(email, store.issue(user_id, "verify"), "verify")
+            except (ValueError, RuntimeError):
+                pass
         return request.out({"verification_required": True}, status=201)
     if path in ("/forgot", "/resend"):
         if not store.reserve_account_attempt(path, address, rate_email if path in ("/register", "/login", "/forgot", "/resend") else None):
