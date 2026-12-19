@@ -598,6 +598,8 @@ class H(BaseHTTPRequestHandler):
                     row = c.execute('SELECT rec_id,date FROM tx WHERE id=?', (i,)).fetchone()
                     if row and row['rec_id'] is not None:
                         c.execute('INSERT OR IGNORE INTO rec_skip VALUES(?,?)', (row['rec_id'], row['date'][:7]))
+                if t == 'goal':
+                    c.execute('DELETE FROM goal_allocation WHERE goal_id=?', (i,))
                 if t == 'rec':
                     c.execute('DELETE FROM rec_skip WHERE rec_id=?', (i,))
                     c.execute("DELETE FROM tx WHERE rec_id=? AND substr(date,1,7)>=?",
