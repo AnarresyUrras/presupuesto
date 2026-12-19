@@ -83,3 +83,49 @@ class CloudAuthTests(unittest.TestCase):
             self.assertTrue(result["body"]["verification_required"])
             self.assertEqual(self.request("/login", "POST", body)["status"], 401)
             self.assertEqual(self.request("/register", "POST", body)["status"], 400)
+
+    @patch("cloud_auth.send_account_email")
+    def test_registration_verification_and_login(self, mail):
+        with patch.dict("os.environ", {"PRESUPUESTO_REGISTRATION_ENABLED": "true"}):
+            body = {"email": "new@example.test", "password": self.password}
+            self.assertEqual(self.request("/register", "POST", body)["status"], 201)
+            email, token, purpose = mail.call_args.args
+            self.assertEqual((email, purpose), (body["email"], "verify"))
+            self.assertEqual(self.request("/verify", "POST", {"token": token})["status"], 200)
+            self.assertEqual(self.request("/verify", "POST", {"token": token})["status"], 400)
+            self.assertEqual(self.request("/login", "POST", body)["status"], 200)
+
+    @patch("cloud_auth.send_account_email")
+    def test_recovery_revokes_existing_session(self, mail):
+        body = {"email": self.email, "password": self.password}
+        login = self.request("/login", "POST", body)
+        cookie = login["headers"]["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.request("/forgot", "POST", {"email": self.email})["status"], 200)
+        email, token, purpose = mail.call_args.args
+        self.assertEqual((email, purpose), (self.email, "reset"))
+        new_password = "synthetic-new-password"
+        self.assertEqual(self.request("/reset", "POST", {"token": token, "password": new_password})["status"], 200)
+        self.assertFalse(self.request("/session", cookie=cookie)["body"]["authenticated"])
+        self.assertEqual(self.request("/login", "POST", body)["status"], 401)
+        body["password"] = new_password
+        self.assertEqual(self.request("/login", "POST", body)["status"], 200)
+
+    @patch("cloud_auth.send_account_email")
+    def test_unknown_recovery_has_same_response(self, mail):
+        known = self.request("/forgot", "POST", {"email": self.email})
+        unknown = self.request("/forgot", "POST", {"email": "missing@example.test"})
+        self.assertEqual(known["status"], unknown["status"])
+        self.assertEqual(known["body"], unknown["body"])
+        self.assertEqual(mail.call_count, 1)
+
+    @patch("cloud_auth.send_account_email")
+    def test_resend_invalidates_previous_token(self, mail):
+        with patch.dict("os.environ", {"PRESUPUESTO_REGISTRATION_ENABLED": "true"}):
+            email = "new@example.test"
+            self.assertEqual(self.request("/register", "POST", {"email": email, "password": self.password})["status"], 201)
+            old = mail.call_args.args[1]
+            self.assertEqual(self.request("/resend", "POST", {"email": email})["status"], 200)
+            new = mail.call_args.args[1]
+            self.assertNotEqual(old, new)
+            self.assertEqual(self.request("/verify", "POST", {"token": old})["status"], 400)
+            self.assertEqual(self.request("/verify", "POST", {"token": new})["status"], 200)
