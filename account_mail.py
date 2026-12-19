@@ -1,9 +1,12 @@
 """Transactional account email via the Resend HTTPS API."""
 import json
+import logging
 import os
 from urllib.request import Request, urlopen
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
+
+logger = logging.getLogger(__name__)
 
 RESEND_URL = "https://api.resend.com/emails"
 
@@ -14,6 +17,7 @@ def send_account_email(email, token, purpose):
     origin = os.environ.get("PRESUPUESTO_ORIGIN", "")
     parsed = urlsplit(origin)
     if not key or not sender or parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        logger.warning("Account mail configuration unavailable")
         raise ValueError("Mail configuration unavailable")
     if purpose == "verify":
         subject = "Verifica tu correo en Presupuesto"
@@ -35,6 +39,11 @@ def send_account_email(email, token, purpose):
     try:
         with urlopen(request, timeout=10) as response:
             if not 200 <= response.status < 300:
+                logger.warning("Account mail rejected: status=%s", response.status)
                 raise RuntimeError("Mail delivery unavailable")
+    except HTTPError as error:
+        logger.warning("Account mail rejected: status=%s", error.code)
+        raise RuntimeError("Mail delivery unavailable") from None
     except (URLError, OSError):
+        logger.warning("Account mail transport failure")
         raise RuntimeError("Mail delivery unavailable") from None
