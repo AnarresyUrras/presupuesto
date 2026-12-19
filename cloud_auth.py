@@ -81,13 +81,15 @@ def _handle_auth(request, environ, method, path):
             return request.out({"active_space_id": body["space_id"]})
         except ValueError:
             return request.out({"error": "Invalid space request"}, status=400)
-    if path in ("/api/spaces/invite", "/api/spaces/accept", "/api/spaces/revoke", "/api/spaces/remove-member", "/api/spaces/leave"):
+    if path in ("/api/spaces/invite", "/api/spaces/accept", "/api/spaces/revoke", "/api/spaces/remove-member", "/api/spaces/leave", "/api/spaces/members"):
         supplied = environ.get("HTTP_X_CSRF_TOKEN", "")
         if not csrf or not supplied.isascii() or not hmac.compare_digest(csrf, supplied):
             return request.out({"error": "Invalid session or CSRF token"}, status=403)
         invitations = InvitationStore(auth_path)
         space_id = body.get("space_id")
         try:
+            if path == "/api/spaces/members":
+                return request.out(invitations.membership_details(token, space_id))
             if path == "/api/spaces/invite":
                 email = normalize_email(body.get("email"))
                 if not store.reserve_account_attempt(path, environ.get("REMOTE_ADDR") or "unknown", email):
