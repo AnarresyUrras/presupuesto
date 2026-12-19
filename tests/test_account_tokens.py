@@ -53,3 +53,18 @@ class AccountTokenTests(unittest.TestCase):
         self.assertTrue(self.store.consume(token, "verify", chosen))
         self.assertIsNone(self.store.authenticate("alice@example.test", self.password))
         self.assertEqual(self.store.authenticate("alice@example.test", chosen), self.user)
+
+    def test_account_throttle_is_scoped_and_expires(self):
+        for _ in range(5):
+            self.assertTrue(self.store.reserve_account_attempt("/login", "192.0.2.1", "alice@example.test"))
+        self.assertFalse(self.store.reserve_account_attempt("/login", "192.0.2.2", "alice@example.test"))
+        self.assertTrue(self.store.reserve_account_attempt("/login", "192.0.2.1", "bob@example.test"))
+        self.assertTrue(self.store.reserve_account_attempt("/forgot", "192.0.2.1", "alice@example.test"))
+        self.now += 300
+        self.assertTrue(self.store.reserve_account_attempt("/login", "192.0.2.1", "alice@example.test"))
+
+    def test_client_throttle_limits_rotating_accounts(self):
+        for index in range(30):
+            self.assertTrue(self.store.reserve_account_attempt("/login", "192.0.2.1", f"user{index}@example.test"))
+        self.assertFalse(self.store.reserve_account_attempt("/login", "192.0.2.1", "other@example.test"))
+        self.assertTrue(self.store.reserve_account_attempt("/login", "192.0.2.2", "other@example.test"))
