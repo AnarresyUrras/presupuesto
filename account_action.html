@@ -31,7 +31,7 @@ history.replaceState(null, '', path);
 const config = {
   '/forgot': ['Recuperar contraseña', 'Introduce tu correo para solicitar un enlace de recuperación.', 'Enviar enlace'],
   '/resend': ['Verificar correo', 'Solicita un nuevo enlace de verificación.', 'Reenviar enlace'],
-  '/verify': ['Verificar correo', 'Confirma que quieres verificar tu dirección de correo.', 'Verificar correo'],
+  '/verify': ['Verificar correo', 'Establece tu contraseña definitiva para verificar tu dirección de correo.', 'Verificar correo'],
   '/reset': ['Nueva contraseña', 'Elige una contraseña de al menos 12 caracteres.', 'Guardar contraseña']
 }[path];
 const email = document.getElementById('email');
@@ -45,15 +45,15 @@ document.getElementById('description').textContent = config[1];
 submit.textContent = config[2];
 document.getElementById('email-fields').hidden = !needsEmail;
 email.required = needsEmail;
-document.getElementById('password-fields').hidden = path !== '/reset';
-password.required = confirmPassword.required = path === '/reset';
+document.getElementById('password-fields').hidden = needsEmail;
+password.required = confirmPassword.required = !needsEmail;
 if (!needsEmail && !token) {
   submit.disabled = true;
   status.textContent = 'El enlace no es válido. Solicita uno nuevo.';
 }
 document.getElementById('action').addEventListener('submit', async event => {
   event.preventDefault();
-  if (path === '/reset' && password.value !== confirmPassword.value) {
+  if (!needsEmail && password.value !== confirmPassword.value) {
     status.textContent = 'Las contraseñas no coinciden.';
     return;
   }
@@ -61,7 +61,7 @@ document.getElementById('action').addEventListener('submit', async event => {
   let completed = false;
   try {
     const body = needsEmail ? {email: email.value} : {token};
-    if (path === '/reset') body.password = password.value;
+    if (!needsEmail) body.password = password.value;
     const response = await fetch(path, {method: 'POST', credentials: 'same-origin', cache: 'no-store',
       headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     if (response.ok) {
