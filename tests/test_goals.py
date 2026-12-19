@@ -59,3 +59,21 @@ class SavingsGoalTests(unittest.TestCase):
         self.request("goal/" + str(first["id"]), "DELETE")
         allocate(second, 250)
         self.assertEqual(self.request("goal")[0]["saved"], 500)
+
+    def test_goal_target_caps_contributions(self):
+        today = datetime.date.today().isoformat()
+        self.request("balance", "POST", {"date": today, "account": "Synthetic", "amount": 2000})
+        self.request("goal", "POST", {"name": "Target", "target": 1000})
+        goal, = self.request("goal")
+        def allocate(amount):
+            return self.request("goal_add", "POST", {"id": goal["id"], "amount": amount,
+                                "account": "Synthetic", "date": today})
+        allocate(900)
+        with self.assertRaises(HTTPError):
+            allocate(200)
+        allocate(100)
+        with self.assertRaises(HTTPError):
+            allocate(1)
+        allocate(-50)
+        allocate(50)
+        self.assertEqual(self.request("goal")[0]["saved"], 1000)
