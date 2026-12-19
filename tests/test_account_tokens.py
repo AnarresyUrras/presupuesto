@@ -37,3 +37,12 @@ class AccountTokenTests(unittest.TestCase):
         self.assertIsNone(self.store.user_session(session))
         self.assertIsNone(self.store.authenticate("alice@example.test", self.password))
         self.assertEqual(self.store.authenticate("alice@example.test", new_password), self.user)
+
+    def test_stale_password_hash_cannot_create_session_after_reset(self):
+        self.store.consume(self.store.issue(self.user, "verify"), "verify")
+        with self.store.connection() as conn:
+            old_hash = conn.execute("SELECT password_hash FROM users WHERE id = ?", (self.user,)).fetchone()[0]
+        self.store.consume(self.store.issue(self.user, "reset"), "reset", "synthetic-new-password")
+        self.assertIsNone(self.store.create_user_session(self.user, expected_hash=old_hash))
+        self.assertIsNone(self.store.login_session("alice@example.test", self.password))
+        self.assertIsNotNone(self.store.login_session("alice@example.test", "synthetic-new-password"))
