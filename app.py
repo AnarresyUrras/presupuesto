@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from contextvars import ContextVar
 import sqlite3, json, re, io, base64, os, subprocess, webbrowser, datetime, calendar, math
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -9,9 +10,25 @@ PORT = 8766
 URL = f'http://127.0.0.1:{PORT}'
 
 
+_financial_database = ContextVar("financial_database", default=None)
+
+
+@contextmanager
+def financial_database(path):
+    """Bind a server-selected database to the current execution context."""
+    if path is None:
+        raise ValueError("A financial database path is required")
+    token = _financial_database.set(path)
+    try:
+        yield
+    finally:
+        _financial_database.reset(token)
+
+
 @contextmanager
 def db():
-    connection = sqlite3.connect(DB)
+    path = _financial_database.get()
+    connection = sqlite3.connect(DB if path is None else path)
     try:
         connection.row_factory = sqlite3.Row
         with connection:
