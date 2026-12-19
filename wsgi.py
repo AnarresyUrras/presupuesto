@@ -1,7 +1,8 @@
 """Cloud entry point. Financial routes remain disabled until authentication lands."""
 from http import HTTPStatus
 from io import BytesIO
-from app import RequestHandlers
+from app import RequestHandlers, BASE
+from pathlib import Path
 from cloud_auth import handle_auth
 
 
@@ -42,6 +43,11 @@ def application(environ, start_response):
         request.out({"status": "ok", "financial_access": "disabled"})
     elif method == "GET" and path in PUBLIC_STATIC:
         request.do_GET()
+    elif method == "GET" and path == "/login":
+        if environ.get("wsgi.url_scheme") != "https":
+            request.out({"error": "HTTPS required"}, status=403)
+        else:
+            request.out((Path(BASE) / "login.html").read_bytes(), "text/html; charset=utf-8")
     elif path in ("/login", "/logout", "/session"):
         handle_auth(request, environ, method, path)
     else:
