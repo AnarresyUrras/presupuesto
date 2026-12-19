@@ -178,3 +178,25 @@ class MobileE2E(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_settings_navigation_and_cancel_destructive_actions(self):
+        page = self.page(360)
+        page.get_by_role("button", name="Más", exact=True).click()
+        for title, panel in (
+            ("Movimientos recurrentes", "rec"), ("Categorías", "cats"),
+            ("Reglas automáticas", "rules"), ("Importar Excel", "import"),
+            ("Gestión de datos", "data"),
+        ):
+            page.locator("#settingsHub").get_by_role("button", name=title, exact=False).click()
+            expect(page.locator("#settings-" + panel)).to_be_visible()
+            expect(page.locator("#settingsHub")).not_to_be_visible()
+            self.assert_no_overflow(page)
+            page.get_by_role("button", name="← Más", exact=True).click()
+        page.locator("#settingsHub").get_by_role("button", name="Gestión de datos").click()
+        page.locator("#settings-data summary").click()
+        page.get_by_role("button", name="Borrar todo", exact=True).click()
+        expect(page.locator("#settingsConfirm")).to_be_visible()
+        with page.expect_event("request", predicate=lambda r: r.url.endswith("/api/summary")):
+            page.locator("#settingsConfirm").get_by_role("button", name="Cancelar").click()
+            page.get_by_role("button", name="Inicio", exact=True).click()
+        expect(page.locator("#settingsConfirm")).not_to_be_visible()
