@@ -21,6 +21,27 @@ class SpaceStore(UserStore):
                 space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE
             )""")
 
+            conn.execute("""CREATE TABLE IF NOT EXISTS space_members (
+                space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                PRIMARY KEY (space_id, user_id)
+            )""")
+            conn.execute("CREATE INDEX IF NOT EXISTS space_members_user ON space_members(user_id)")
+            conn.execute("""CREATE TRIGGER IF NOT EXISTS shared_members_only
+                BEFORE INSERT ON space_members
+                WHEN NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id
+                    AND kind = 'shared' AND owner_id <> NEW.user_id)
+                BEGIN SELECT RAISE(ABORT, 'Invalid membership'); END""")
+
+    @staticmethod
+    def _space_role(conn, user_id, space_id):
+        row = conn.execute("""SELECT CASE WHEN p.owner_id = ? THEN 'owner'
+                WHEN p.kind = 'shared' AND EXISTS (
+                    SELECT 1 FROM space_members m WHERE m.space_id = p.id AND m.user_id = ?
+                ) THEN 'member' END
+                FROM spaces p WHERE p.id = ?""", (user_id, user_id, space_id)).fetchone()
+        return row[0] if row else None
+
     @staticmethod
     def _require_verified(conn, user_id):
         if not conn.execute("SELECT 1 FROM users WHERE id = ? AND verified = 1",
@@ -54,8 +75,10 @@ class SpaceStore(UserStore):
             self._require_verified(conn, user_id)
             return [{"id": row[0], "kind": row[1], "name": row[2]}
                     for row in conn.execute(
-                        "SELECT id, kind, name FROM spaces WHERE owner_id = ? ORDER BY kind, id",
-                        (user_id,))]
+                        """SELECT p.id, p.kind, p.name FROM spaces p
+                        WHERE p.owner_id = ? OR (p.kind = 'shared' AND EXISTS (
+                            SELECT 1 FROM space_members m WHERE m.space_id = p.id AND m.user_id = ?
+                        )) ORDER BY p.kind, p.id""", (user_id, user_id))]
 
     def _session_owner(self, conn, token):
         if not isinstance(token, str) or len(token) != 43 or not token.isascii():
@@ -74,8 +97,7 @@ class SpaceStore(UserStore):
         with self.connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             user_id = self._session_owner(conn, token)
-            if not conn.execute("SELECT 1 FROM spaces WHERE id = ? AND owner_id = ?",
-                                (space_id, user_id)).fetchone():
+            if self._space_role(conn, user_id, space_id) is None:
                 raise ValueError("Space unavailable")
             conn.execute("""INSERT INTO active_spaces(session_digest, space_id) VALUES (?, ?)
                 ON CONFLICT(session_digest) DO UPDATE SET space_id = excluded.space_id""",
@@ -87,9 +109,9 @@ class SpaceStore(UserStore):
             user_id = self._session_owner(conn, token)
             row = conn.execute("""SELECT p.id FROM active_spaces a
                 JOIN spaces p ON p.id = a.space_id
-                WHERE a.session_digest = ? AND p.owner_id = ?""",
-                (token_digest(token), user_id)).fetchone()
-            if row:
+                WHERE a.session_digest = ?""",
+                (token_digest(token),)).fetchone()
+            if row and self._space_role(conn, user_id, row[0]) is not None:
                 return row[0]
             conn.execute("""INSERT INTO spaces(owner_id, kind, name)
                 SELECT ?, 'personal', 'Personal'
@@ -118,8 +140,10 @@ class SpaceStore(UserStore):
                 (user_id, user_id))
             rows = [{"id": row[0], "kind": row[1], "name": row[2]}
                     for row in conn.execute(
-                        "SELECT id, kind, name FROM spaces WHERE owner_id = ? ORDER BY kind, id",
-                        (user_id,))]
+                        """SELECT p.id, p.kind, p.name FROM spaces p
+                        WHERE p.owner_id = ? OR (p.kind = 'shared' AND EXISTS (
+                            SELECT 1 FROM space_members m WHERE m.space_id = p.id AND m.user_id = ?
+                        )) ORDER BY p.kind, p.id""", (user_id, user_id))]
             selected = conn.execute("SELECT space_id FROM active_spaces WHERE session_digest = ?",
                                     (token_digest(token),)).fetchone()
             active = next(row["id"] for row in rows if row["kind"] == "personal")

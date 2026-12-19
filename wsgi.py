@@ -48,12 +48,17 @@ def application(environ, start_response):
             request.out({"error": "HTTPS required"}, status=403)
         else:
             request.out((Path(BASE) / "account_action.html").read_bytes(), "text/html; charset=utf-8")
+    elif method == "GET" and path == "/invite":
+        if environ.get("wsgi.url_scheme") != "https":
+            request.out({"error": "HTTPS required"}, status=403)
+        else:
+            request.out((Path(BASE) / "invite.html").read_bytes(), "text/html; charset=utf-8")
     elif method == "GET" and path == "/login":
         if environ.get("wsgi.url_scheme") != "https":
             request.out({"error": "HTTPS required"}, status=403)
         else:
             request.out((Path(BASE) / "login.html").read_bytes(), "text/html; charset=utf-8")
-    elif path in ("/login", "/logout", "/session", "/register", "/forgot", "/resend", "/verify", "/reset", "/api/spaces", "/api/spaces/active"):
+    elif path in ("/login", "/logout", "/session", "/register", "/forgot", "/resend", "/verify", "/reset", "/api/spaces", "/api/spaces/active", "/api/spaces/invite", "/api/spaces/accept", "/api/spaces/revoke", "/api/spaces/remove-member", "/api/spaces/leave", "/api/spaces/members"):
         handle_auth(request, environ, method, path)
     else:
         request.out({"error": "Cloud access is disabled pending authentication."}, status=503)
