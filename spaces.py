@@ -75,8 +75,10 @@ class SpaceStore(UserStore):
             self._require_verified(conn, user_id)
             return [{"id": row[0], "kind": row[1], "name": row[2]}
                     for row in conn.execute(
-                        "SELECT id, kind, name FROM spaces WHERE owner_id = ? ORDER BY kind, id",
-                        (user_id,))]
+                        """SELECT p.id, p.kind, p.name FROM spaces p
+                        WHERE p.owner_id = ? OR (p.kind = 'shared' AND EXISTS (
+                            SELECT 1 FROM space_members m WHERE m.space_id = p.id AND m.user_id = ?
+                        )) ORDER BY p.kind, p.id""", (user_id, user_id))]
 
     def _session_owner(self, conn, token):
         if not isinstance(token, str) or len(token) != 43 or not token.isascii():
@@ -95,8 +97,7 @@ class SpaceStore(UserStore):
         with self.connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             user_id = self._session_owner(conn, token)
-            if not conn.execute("SELECT 1 FROM spaces WHERE id = ? AND owner_id = ?",
-                                (space_id, user_id)).fetchone():
+            if self._space_role(conn, user_id, space_id) is None:
                 raise ValueError("Space unavailable")
             conn.execute("""INSERT INTO active_spaces(session_digest, space_id) VALUES (?, ?)
                 ON CONFLICT(session_digest) DO UPDATE SET space_id = excluded.space_id""",
@@ -108,9 +109,9 @@ class SpaceStore(UserStore):
             user_id = self._session_owner(conn, token)
             row = conn.execute("""SELECT p.id FROM active_spaces a
                 JOIN spaces p ON p.id = a.space_id
-                WHERE a.session_digest = ? AND p.owner_id = ?""",
-                (token_digest(token), user_id)).fetchone()
-            if row:
+                WHERE a.session_digest = ?""",
+                (token_digest(token),)).fetchone()
+            if row and self._space_role(conn, user_id, row[0]) is not None:
                 return row[0]
             conn.execute("""INSERT INTO spaces(owner_id, kind, name)
                 SELECT ?, 'personal', 'Personal'
@@ -139,8 +140,10 @@ class SpaceStore(UserStore):
                 (user_id, user_id))
             rows = [{"id": row[0], "kind": row[1], "name": row[2]}
                     for row in conn.execute(
-                        "SELECT id, kind, name FROM spaces WHERE owner_id = ? ORDER BY kind, id",
-                        (user_id,))]
+                        """SELECT p.id, p.kind, p.name FROM spaces p
+                        WHERE p.owner_id = ? OR (p.kind = 'shared' AND EXISTS (
+                            SELECT 1 FROM space_members m WHERE m.space_id = p.id AND m.user_id = ?
+                        )) ORDER BY p.kind, p.id""", (user_id, user_id))]
             selected = conn.execute("SELECT space_id FROM active_spaces WHERE session_digest = ?",
                                     (token_digest(token),)).fetchone()
             active = next(row["id"] for row in rows if row["kind"] == "personal")
