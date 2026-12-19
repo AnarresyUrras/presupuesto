@@ -1,0 +1,69 @@
+"""Private authentication endpoints; financial routes remain disabled."""
+import hmac
+import os
+from http.cookies import SimpleCookie, CookieError
+from pathlib import Path
+from auth import verify_password, SESSION_SECONDS
+from auth_store import AuthStore
+from cloud_config import cloud_database_path
+
+COOKIE = "__Host-presupuesto"
+
+
+def handle_auth(request, environ, method, path):
+    if environ.get("wsgi.url_scheme") != "https":
+        return request.out({"error": "HTTPS required"}, status=403)
+    password_hash = os.environ.get("PRESUPUESTO_PASSWORD_HASH")
+    try:
+        db_path = cloud_database_path()
+        auth_path = db_path.with_name(db_path.name + ".auth.sqlite")
+        if not password_hash or auth_path.resolve() == db_path.resolve():
+            raise ValueError("Authentication configuration missing")
+        if auth_path.is_symlink():
+            raise ValueError("Invalid authentication database path")
+        store = AuthStore(auth_path)
+    except (ValueError, OSError):
+        return request.out({"error": "Authentication unavailable"}, status=503)
+    cookie = SimpleCookie()
+    try:
+        cookie.load(environ.get("HTTP_COOKIE", ""))
+    except CookieError:
+        cookie = SimpleCookie()
+    token = cookie[COOKIE].value if COOKIE in cookie else None
+    csrf = store.session(token)
+    if path == "/session" and method == "GET":
+        return request.out({"authenticated": bool(csrf), "csrf": csrf})
+    if method != "POST":
+        return request.out({"error": "Method not allowed"}, status=405)
+    origin = os.environ.get("PRESUPUESTO_ORIGIN")
+    if not origin or not origin.startswith("https://") or environ.get("HTTP_ORIGIN") != origin:
+        return request.out({"error": "Invalid origin"}, status=403)
+    if environ.get("CONTENT_TYPE", "").split(";")[0].strip() != "application/json":
+        return request.out({"error": "JSON required"}, status=415)
+    try:
+        length = int(environ.get("CONTENT_LENGTH") or "0")
+        if not 0 < length <= 8192:
+            raise ValueError("Invalid length")
+        body = request.body()
+        if not isinstance(body, dict):
+            raise ValueError("Invalid body")
+    except (ValueError, UnicodeError):
+        return request.out({"error": "Invalid request"}, status=400)
+    if path == "/login":
+        if not store.reserve_login_attempt():
+            return request.out({"error": "Too many attempts"}, status=429)
+        if not verify_password(body.get("password"), password_hash):
+            return request.out({"error": "Invalid credentials"}, status=401)
+        store.revoke(token)
+        token, csrf = store.create_session()
+        request.out({"authenticated": True, "csrf": csrf})
+        request.response_headers.append(("Set-Cookie", f"{COOKIE}={token}; Path=/; Max-Age={SESSION_SECONDS}; Secure; HttpOnly; SameSite=Strict"))
+    elif path == "/logout":
+        supplied = environ.get("HTTP_X_CSRF_TOKEN", "")
+        if not csrf or not supplied.isascii() or not hmac.compare_digest(csrf, supplied):
+            return request.out({"error": "Invalid session or CSRF token"}, status=403)
+        store.revoke(token)
+        request.out({"authenticated": False})
+        request.response_headers.append(("Set-Cookie", f"{COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict"))
+    else:
+        request.out({"error": "Method not allowed"}, status=405)
