@@ -38,7 +38,7 @@ def generate(c):
         y, m = map(int, r['start'].split('-'))
         while f'{y}-{m:02d}' <= cur:
             ym = f'{y}-{m:02d}'
-            if not c.execute("SELECT 1 FROM tx WHERE rec_id=? AND substr(date,1,7)=?", (r['id'], ym)).fetchone():
+            if not c.execute("SELECT 1 FROM rec_skip WHERE rec_id=? AND month=?", (r['id'], ym)).fetchone() and not c.execute("SELECT 1 FROM tx WHERE rec_id=? AND substr(date,1,7)=?", (r['id'], ym)).fetchone():
                 d = min(r['day'], calendar.monthrange(y, m)[1])
                 c.execute("INSERT INTO tx(date,kind,category,concept,amount,source,account,dest,rec_id,tags,created) "
                           "VALUES(?,?,?,?,?,'fijo',?,?,?,'',?)",
@@ -190,6 +190,7 @@ def init():
             CREATE TABLE IF NOT EXISTS rule(id INTEGER PRIMARY KEY, pattern TEXT, category TEXT, tags TEXT);
             CREATE TABLE IF NOT EXISTS goal(id INTEGER PRIMARY KEY, name TEXT, target REAL, saved REAL DEFAULT 0, deadline TEXT);''')
         init_budgets(c)
+        c.execute('CREATE TABLE IF NOT EXISTS rec_skip(rec_id INTEGER, month TEXT, PRIMARY KEY(rec_id,month))')
         try:
             c.execute("ALTER TABLE tx ADD COLUMN tags TEXT DEFAULT ''")
         except sqlite3.OperationalError:
@@ -359,6 +360,30 @@ class H(BaseHTTPRequestHandler):
                 return self.out([])
             self.out([dict(x) for x in r])
 
+    def do_PUT(self):
+        match = re.fullmatch(r'/api/tx/(\d+)', self.path)
+        if not match:
+            return self.out({'error': 'Movimiento no encontrado.'}, status=404)
+        try:
+            b = self.body()
+        except (ValueError, UnicodeError):
+            return self.out({'error': 'Datos inválidos.'}, status=400)
+        if (not isinstance(b, dict) or not valid_date(b.get('date'))
+                or not valid_amount(b.get('amount')) or b['amount'] <= 0
+                or not all(isinstance(b.get(k), str) for k in ('category', 'concept', 'tags'))
+                or not assigned(b.get('kind'), b.get('account'), b.get('dest'))):
+            return self.out({'error': 'Revisa la fecha, importe y cuentas.'}, status=400)
+        with db() as c:
+            row = c.execute("SELECT * FROM tx WHERE id=?", (match[1],)).fetchone()
+            if row is None:
+                return self.out({'error': 'Movimiento no encontrado.'}, status=404)
+            if row['rec_id'] is not None and row['date'][:7] != b['date'][:7]:
+                return self.out({'error': 'Un movimiento recurrente solo puede cambiar de día dentro del mismo mes.'}, status=400)
+            c.execute("""UPDATE tx SET date=?,kind=?,category=?,concept=?,amount=?,tags=?,account=?,dest=?
+                WHERE id=?""", (b['date'], b['kind'], b['category'].strip(), b['concept'], b['amount'],
+                b['tags'], b['account'].strip(), (b.get('dest') or '').strip() if b['kind']=='ahorro' else '', match[1]))
+        self.out({'ok': 1})
+
     def do_POST(self):
         p = self.path
         try:
@@ -429,6 +454,7 @@ class H(BaseHTTPRequestHandler):
                           "DELETE FROM tx WHERE source LIKE 'resumen:%' OR source LIKE 'import:%'")
                 if b['scope'] == 'all':
                     c.execute("DELETE FROM rec")
+                    c.execute("DELETE FROM rec_skip")
                 c.execute("DELETE FROM balance" if b['scope'] == 'all' else "DELETE FROM balance WHERE source<>'manual'")
                 try:
                     c.execute("DELETE FROM pending")
@@ -470,7 +496,12 @@ class H(BaseHTTPRequestHandler):
         _, t, i = self.path.strip('/').split('/')
         if t in ('tx', 'balance', 'rule', 'goal', 'rec'):
             with db() as c:
+                if t == 'tx':
+                    row = c.execute('SELECT rec_id,date FROM tx WHERE id=?', (i,)).fetchone()
+                    if row and row['rec_id'] is not None:
+                        c.execute('INSERT OR IGNORE INTO rec_skip VALUES(?,?)', (row['rec_id'], row['date'][:7]))
                 if t == 'rec':
+                    c.execute('DELETE FROM rec_skip WHERE rec_id=?', (i,))
                     c.execute("DELETE FROM tx WHERE rec_id=? AND substr(date,1,7)>=?",
                               (i, datetime.date.today().strftime('%Y-%m')))
                 c.execute(f"DELETE FROM {t} WHERE id=?", (i,))
