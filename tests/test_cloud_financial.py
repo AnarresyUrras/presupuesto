@@ -59,9 +59,10 @@ class CloudFinancialTests(unittest.TestCase):
 
     def test_transactions_and_wipe_are_space_local(self):
         for user, amount in enumerate((100, 200)):
-            body = {"date": "2026-01-01", "kind": "income", "category": "Test",
+            body = {"date": "2026-01-01", "kind": "ingreso", "category": "Test",
                     "concept": "Synthetic", "amount": amount, "account": "cash", "dest": ""}
-            self.assertEqual(self.request("POST", "/api/tx", self.personal[user], user, body)[0], 200)
+            status, response = self.request("POST", "/api/tx", self.personal[user], user, body)
+            self.assertEqual(status, 200, response)
         for user, amount in enumerate((100, 200)):
             status, rows = self.request("GET", "/api/summary", self.personal[user], user)
             self.assertEqual(status, 200)
