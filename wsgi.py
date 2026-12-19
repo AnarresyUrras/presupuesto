@@ -63,6 +63,13 @@ def application(environ, start_response):
             request.out((Path(BASE) / "login.html").read_bytes(), "text/html; charset=utf-8")
     elif path in ("/login", "/logout", "/session", "/register", "/forgot", "/resend", "/verify", "/reset", "/api/spaces", "/api/spaces/active", "/api/spaces/invite", "/api/spaces/accept", "/api/spaces/revoke", "/api/spaces/remove-member", "/api/spaces/leave", "/api/spaces/members"):
         handle_auth(request, environ, method, path)
+    elif method == "GET" and path == "/" and enabled and os.environ.get("PRESUPUESTO_UI_ENABLED") == "true":
+        if environ.get("wsgi.url_scheme") != "https":
+            request.out({"error": "HTTPS required"}, status=403)
+        else:
+            page = (Path(BASE) / "index.html").read_text(encoding="utf-8")
+            page = page.replace("<html", '<html data-cloud="true"', 1)
+            request.out(page.encode("utf-8"), "text/html; charset=utf-8")
     elif enabled and financial_route(method, path):
         handle_financial(request, environ, method, path)
     else:
