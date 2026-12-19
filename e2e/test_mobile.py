@@ -200,3 +200,31 @@ if __name__ == "__main__":
             page.locator("#settingsConfirm").get_by_role("button", name="Cancelar").click()
             page.get_by_role("button", name="Inicio", exact=True).click()
         expect(page.locator("#settingsConfirm")).not_to_be_visible()
+
+    def test_pwa_offline_and_cache_isolation(self):
+        page = self.page(390)
+        expect(page.locator("main")).to_be_visible()
+        manifest = page.request.get(self.url + "/manifest.webmanifest")
+        self.assertTrue(manifest.ok)
+        self.assertEqual(manifest.json()["display"], "standalone")
+        for icon in manifest.json()["icons"]:
+            response = page.request.get(self.url + icon["src"])
+            self.assertTrue(response.ok)
+            self.assertEqual(response.headers["content-type"], "image/png")
+            self.assertTrue(response.body().startswith(bytes([137, 80, 78, 71])))
+        page.evaluate("navigator.serviceWorker.ready")
+        page.reload()
+        page.wait_for_function("navigator.serviceWorker.controller !== null")
+        response = page.request.get(self.url + "/api/summary")
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        paths = page.evaluate("""async () => {
+            const cache = await caches.open('presupuesto-offline-v1');
+            return (await cache.keys()).map(request => new URL(request.url).pathname);
+        }""")
+        self.assertEqual(paths, ["/offline.html"])
+        page.context.set_offline(True)
+        page.reload()
+        expect(page.get_by_role("heading", name="Sin conexión")).to_be_visible()
+        page.context.set_offline(False)
+        page.get_by_role("button", name="Reintentar").click()
+        expect(page.locator("main")).to_be_visible()
