@@ -141,3 +141,37 @@ class CloudAuthTests(unittest.TestCase):
             self.assertEqual(result["body"], {"verification_required": True})
             self.assertEqual(self.request("/resend", "POST", {"email": "new@example.test"})["status"], 200)
             self.assertEqual(mail.call_count, 2)
+
+    def test_space_api_isolation(self):
+        self.assertEqual(self.request("/api/spaces")["status"], 401)
+        login = self.request("/login", "POST", {"email": self.email, "password": self.password})
+        cookie = login["headers"]["Set-Cookie"].split(";")[0]
+        csrf = login["body"]["csrf"]
+        initial = self.request("/api/spaces", cookie=cookie)
+        self.assertEqual(initial["status"], 200)
+        personal = initial["body"]["active_space_id"]
+        self.assertEqual(initial["body"]["spaces"], [{"id": personal, "kind": "personal", "name": "Personal"}])
+        body = {"name": "Household"}
+        self.assertEqual(self.request("/api/spaces", "POST", body, cookie=cookie)["status"], 403)
+        self.assertEqual(self.request("/api/spaces", "POST", body, cookie=cookie, csrf=csrf, origin="https://other.test")["status"], 403)
+        self.assertEqual(self.request("/api/spaces", cookie=cookie, scheme="http")["status"], 403)
+        created = self.request("/api/spaces", "POST", body, cookie=cookie, csrf=csrf)
+        self.assertEqual(created["status"], 201)
+        shared = created["body"]["id"]
+        self.assertEqual(self.request("/api/spaces/active", "POST", {"space_id": shared}, cookie=cookie, csrf=csrf)["status"], 200)
+        self.assertEqual(self.request("/api/spaces", cookie=cookie)["body"]["active_space_id"], shared)
+        store = UserStore(self.db.with_name(self.db.name + ".auth.sqlite"))
+        bob = store.register("bob@example.test", self.password)
+        with store.connection() as conn:
+            conn.execute("UPDATE users SET verified = 1 WHERE id = ?", (bob,))
+        other = self.request("/login", "POST", {"email": "bob@example.test", "password": self.password})
+        other_cookie = other["headers"]["Set-Cookie"].split(";")[0]
+        other_csrf = other["body"]["csrf"]
+        listing = self.request("/api/spaces", cookie=other_cookie)
+        self.assertEqual(listing["status"], 200)
+        self.assertNotIn(shared, [s["id"] for s in listing["body"]["spaces"]])
+        self.assertEqual(self.request("/api/spaces/active", "POST", {"space_id": shared}, cookie=other_cookie, csrf=other_csrf)["status"], 400)
+        self.assertEqual(self.request("/api/summary", cookie=cookie)["status"], 503)
+        self.assertEqual(self.request("/logout", "POST", {}, cookie=cookie, csrf=csrf)["status"], 200)
+        self.assertEqual(self.request("/api/spaces", cookie=cookie)["status"], 401)
+        self.assertFalse(self.db.exists())
