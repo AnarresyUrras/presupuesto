@@ -52,3 +52,23 @@ class InvestmentValuationTests(unittest.TestCase):
         self.request("valuation", "POST", {"account": "Test ETF", "date": last, "amount": 1150})
         self.assertEqual(len(self.request("valuation")), 2)
         self.assertEqual(self.request("networth")["valuation_changes"]["test etf"], -50)
+
+    def test_withdrawal_and_same_day_snapshot_reconciliation(self):
+        today = datetime.date.today()
+        first = (today - datetime.timedelta(days=4)).isoformat()
+        middle = (today - datetime.timedelta(days=2)).isoformat()
+        last = today.isoformat()
+        self.request("account_type", "POST", {"name": "Test ETF", "kind": "investment"})
+        self.request("balance", "POST", {"account": "Test ETF", "date": first, "amount": 900})
+        self.request("valuation", "POST", {"account": "Test ETF", "date": middle, "amount": 1000})
+        self.request("tx", "POST", dict(date=last, kind="ahorro", category="Synthetic",
+                     concept="Withdrawal", amount=200, account="Test ETF", dest="Test bank"))
+        self.request("valuation", "POST", {"account": "Test ETF", "date": last, "amount": 850})
+        worth = self.request("networth")
+        name = next(k for k in worth["accounts"] if k.lower() == "test etf")
+        self.assertEqual(worth["accounts"][name][worth["dates"].index(first)], 900)
+        self.assertEqual(worth["accounts"][name][worth["dates"].index(middle)], 1000)
+        self.assertEqual(worth["accounts"][name][-1], 850)
+        self.assertEqual(worth["valuation_changes"][name], 50)
+        bank = next(k for k in worth["accounts"] if k.lower() == "test bank")
+        self.assertEqual(worth["accounts"][bank][-1], 200)
