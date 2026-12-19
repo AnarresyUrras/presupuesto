@@ -3,7 +3,7 @@ import hmac
 import os
 from http.cookies import SimpleCookie, CookieError
 import sqlite3
-from auth import SESSION_SECONDS
+from auth import SESSION_SECONDS, new_token
 from users import normalize_email
 from account_tokens import AccountTokenStore
 from account_mail import send_account_email
@@ -65,7 +65,7 @@ def _handle_auth(request, environ, method, path):
             return request.out({"error": "Too many attempts"}, status=429)
         try:
             email = normalize_email(body.get("email"))
-            user_id = store.register(email, body.get("password"))
+            user_id = store.register(email, new_token())
         except ValueError:
             return request.out({"error": "Invalid registration or account unavailable"}, status=400)
         try:
