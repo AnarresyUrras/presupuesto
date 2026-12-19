@@ -211,6 +211,9 @@ def init():
             CREATE TABLE IF NOT EXISTS balance(id INTEGER PRIMARY KEY, date TEXT, account TEXT, amount REAL, source TEXT DEFAULT 'manual');
             CREATE TABLE IF NOT EXISTS rule(id INTEGER PRIMARY KEY, pattern TEXT, category TEXT, tags TEXT);
             CREATE TABLE IF NOT EXISTS goal(id INTEGER PRIMARY KEY, name TEXT, target REAL, saved REAL DEFAULT 0, deadline TEXT);''')
+        if 'account' not in {r['name'] for r in c.execute("PRAGMA table_info(goal)")}:
+            c.execute("ALTER TABLE goal ADD COLUMN account TEXT NOT NULL DEFAULT ''")
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS goal_account_unique ON goal(account) WHERE account<>''")
         init_budgets(c)
         c.execute("CREATE TABLE IF NOT EXISTS account_type(name TEXT PRIMARY KEY, kind TEXT NOT NULL)")
         c.execute("""CREATE TABLE IF NOT EXISTS valuation(
@@ -380,7 +383,14 @@ class H(BaseHTTPRequestHandler):
                 if not valid_month(month):
                     return self.out({'error': 'Mes inválido.'}, status=400)
                 return self.out(effective_budgets(c, month))
-            elif u.path in ('/api/balance', '/api/rule', '/api/goal', '/api/rec', '/api/valuation'):
+            elif u.path == '/api/goal':
+                accounts = {k.lower(): v[-1] for k, v in networth(c)['accounts'].items()}
+                goals = [dict(g) for g in c.execute("SELECT * FROM goal ORDER BY id")]
+                for g in goals:
+                    if g['account']:
+                        g['saved'] = max(0, accounts.get(g['account'], 0))
+                return self.out(goals)
+            elif u.path in ('/api/balance', '/api/rule', '/api/rec', '/api/valuation'):
                 r = c.execute(f"SELECT * FROM {u.path[5:]} ORDER BY 1").fetchall()
             else:
                 return self.out([])
@@ -504,9 +514,41 @@ class H(BaseHTTPRequestHandler):
                         n += 1
                 return self.out({'n': n})
             elif p == '/api/goal':
-                c.execute("INSERT INTO goal(name,target,deadline) VALUES(?,?,?)", (b['name'], b['target'], b['deadline']))
+                name, target, deadline, account = (b.get('name'), b.get('target'),
+                                                   b.get('deadline', ''), b.get('account', ''))
+                goal_id = b.get('id')
+                if (not isinstance(name, str) or not name.strip()
+                        or not valid_amount(target) or target <= 0
+                        or (deadline != '' and not valid_date(deadline))
+                        or not isinstance(account, str)
+                        or (goal_id is not None and type(goal_id) is not int)):
+                    return self.out({'error': 'Revisa el nombre, importe y fecha.'}, status=400)
+                account = account.strip().lower()
+                c.execute("BEGIN IMMEDIATE")
+                old = c.execute("SELECT * FROM goal WHERE id=?", (goal_id,)).fetchone()
+                if goal_id is not None and old is None:
+                    return self.out({'error': 'Objetivo no encontrado.'}, status=404)
+                accounts = {k.lower() for k in networth(c)['accounts']}
+                if account and (account not in accounts or c.execute(
+                        "SELECT 1 FROM goal WHERE account=? AND id<>?", (account, goal_id or -1)).fetchone()):
+                    return self.out({'error': 'Cuenta inexistente o asignada a otro objetivo.'}, status=400)
+                if old and old['account'] != account and (old['account'] or old['saved']):
+                    return self.out({'error': 'No puedes cambiar la asignación de un objetivo con ahorro o cuenta vinculada.'}, status=400)
+                if old:
+                    c.execute("UPDATE goal SET name=?,target=?,deadline=?,account=? WHERE id=?",
+                              (name.strip(), target, deadline, account, goal_id))
+                else:
+                    c.execute("INSERT INTO goal(name,target,deadline,account) VALUES(?,?,?,?)",
+                              (name.strip(), target, deadline, account))
             elif p == '/api/goal_add':
-                c.execute("UPDATE goal SET saved=saved+? WHERE id=?", (b['amount'], b['id']))
+                amount, goal_id = b.get('amount'), b.get('id')
+                if not valid_amount(amount) or amount == 0 or type(goal_id) is not int:
+                    return self.out({'error': 'Importe inválido.'}, status=400)
+                c.execute("BEGIN IMMEDIATE")
+                goal = c.execute("SELECT * FROM goal WHERE id=?", (goal_id,)).fetchone()
+                if not goal or goal['account'] or goal['saved'] + amount < 0:
+                    return self.out({'error': 'Asignación inválida.'}, status=400)
+                c.execute("UPDATE goal SET saved=ROUND(saved+?,2) WHERE id=?", (amount, goal_id))
             elif p == '/api/account_type':
                 name, kind = b.get('name'), b.get('kind')
                 if not isinstance(name, str) or not name.strip() or kind not in ('cash', 'investment'):
