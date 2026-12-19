@@ -74,12 +74,12 @@ def networth(c):
     today = datetime.date.today().isoformat()
     snaps = c.execute("SELECT * FROM balance WHERE date<=? ORDER BY date,id", (today,)).fetchall()
     valuations = c.execute("SELECT * FROM valuation WHERE date<=? ORDER BY date,id", (today,)).fetchall()
-    snaps = sorted([dict(s) for s in snaps] + [dict(v, created=None) for v in valuations],
-                   key=lambda s: (s['date'], s['created'] is None, s['id']))
+    snaps = sorted([dict(s) for s in snaps] + [dict(v, created=None, valuation=True) for v in valuations],
+                   key=lambda s: (s['date'], s.get('valuation', False), s['id']))
     rows = c.execute("SELECT * FROM tx WHERE date<=? ORDER BY date,id", (today,)).fetchall()
     txs = [t for t in rows if assigned(t['kind'], t['account'], t['dest'])]
     types = {r["name"]: r["kind"] for r in c.execute("SELECT * FROM account_type")}
-    accts = {k: k for k in types}
+    accts = {}
     for sn in snaps:
         name = (sn['account'] or '').strip()
         if name:
@@ -88,6 +88,8 @@ def networth(c):
         for name in (t['account'], t['dest'] if t['kind'] == 'ahorro' else ''):
             if name and name.strip():
                 accts.setdefault(name.strip().lower(), name.strip())
+    for k in types:
+        accts.setdefault(k, k)
     dates = {today} | {s['date'] for s in snaps} | {t['date'] for t in txs}
     first = min(dates)
     y, m = map(int, first[:7].split('-'))
@@ -119,9 +121,24 @@ def networth(c):
                     value += t['amount']
             vals.append(round(value, 2))
         out[name] = vals
+    changes = {}
+    for k, name in accts.items():
+        vs = [v for v in valuations if v['account'].lower() == k]
+        if len(vs) < 2:
+            continue
+        prev, latest = vs[-2:]
+        flows = 0
+        for t in txs:
+            if prev['date'] < t['date'] <= latest['date']:
+                if t['account'].strip().lower() == k:
+                    flows += t['amount'] if t['kind'] == 'ingreso' else -t['amount']
+                if t['kind'] == 'ahorro' and t['dest'].strip().lower() == k:
+                    flows += t['amount']
+        changes[name] = round(latest['amount'] - prev['amount'] - flows, 2)
     locked = {r['name'].strip().lower() for r in c.execute("SELECT name FROM acct WHERE locked=1")}
     return {'dates': dates, 'accounts': out,
             'locked': [name for k, name in accts.items() if k in locked],
+            'valuation_changes': changes,
             'types': {name: types.get(k, 'cash') for k, name in accts.items()},
             'unassigned_count': len(rows) - len(txs)}
 
