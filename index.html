@@ -54,6 +54,13 @@ td button{min-width:44px;min-height:44px}
 .card:has(>table){overflow-x:auto}
 table{font-size:14px}
 .back-link{margin-bottom:12px}
+.entry-disclosure{margin-bottom:12px;min-width:0}
+.entry-disclosure>summary{cursor:pointer;min-height:44px;padding:12px 16px;border-radius:12px;background:var(--card);font-weight:600;color:var(--fg)}
+.entry-disclosure>summary:focus-visible{outline:3px solid var(--in);outline-offset:2px}
+.entry-disclosure[open]>summary{margin-bottom:8px}
+.entry-disclosure .row{margin-bottom:8px}
+.entry-disclosure .row>input:not([hidden]),.entry-disclosure .row>select{flex:1 1 100%;width:100%}
+.entry-disclosure .row>button{flex:1 1 auto}
 @media(min-width:700px){.g{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body>
 <nav aria-label="Navegación principal"><button id="t-d" onclick="tab('d')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/></svg><span>Inicio</span></button><button id="t-m" onclick="tab('m')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"/></svg><span>Movimientos</span></button><button id="t-b" onclick="tab('b')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-5 5h2"/></svg><span>Presupuesto</span></button><button id="t-p" onclick="tab('p')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18M7 15l5-5 4 3 5-7"/></svg><span>Patrimonio</span></button><button id="t-i" onclick="tab('i')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Más</span></button></nav>
@@ -73,12 +80,12 @@ table{font-size:14px}
 
 <section id="m" hidden aria-labelledby="heading-m">
  <h1 id="heading-m">Movimientos</h1>
- <div class="card row">
+<details class="entry-disclosure"><summary>+ Nuevo movimiento</summary> <div class="card row">
   <input id="fd" type="date"><select id="fk" onchange="movementAccounts()"><option>gasto</option><option>ingreso</option><option>ahorro</option></select>
   <input id="fc" list="dl" placeholder="Categoría"><input id="fn" placeholder="Concepto" size="24"><input id="ft" placeholder="Etiquetas (coma)" size="14"><input id="fx" list="da" value="" size="7" required placeholder="Cuenta" aria-label="Cuenta"><input id="fy" list="da" placeholder="Cuenta destino" aria-label="Cuenta destino" hidden><datalist id="da"></datalist><span id="txerror" role="alert"></span>
   <input id="fa" placeholder="Importe" size="9" onkeydown="if(event.key=='Enter')add()">
   <button class="b" onclick="add()">Añadir</button><datalist id="dl"></datalist>
- </div>
+ </div></details>
  <div class="row"><input id="mon" type="month" onchange="list()"><select id="tf" onchange="list()"><option value="">Todas las etiquetas</option></select><span class="mu" id="tot"></span></div>
  <div class="card"><table><thead><tr><th>Fecha<th>Tipo<th>Categoría<th>Concepto<th>Importe<th></thead><tbody id="tb"></tbody></table></div>
 </section>
@@ -90,7 +97,7 @@ table{font-size:14px}
 </section>
 <section id="p" hidden aria-labelledby="heading-p">
  <h1 id="heading-p">Patrimonio</h1>
- <div class="card row"><input id="bd" type="date"><input id="ba" placeholder="Cuenta"><input id="bv" placeholder="Saldo" size="10" onkeydown="if(event.key=='Enter')addBal()"><button class="b" onclick="addBal()">Guardar saldo</button></div>
+<details class="entry-disclosure"><summary>+ Actualizar saldo</summary> <div class="card row"><input id="bd" type="date"><input id="ba" placeholder="Cuenta"><input id="bv" placeholder="Saldo" size="10" onkeydown="if(event.key=='Enter')addBal()"><button class="b" onclick="addBal()">Guardar saldo</button></div></details>
  <div class="k" id="pk"></div>
  <div class="card row" id="pf" style="margin-top:14px"></div>
  <div class="g"><div class="card"><b>Patrimonio por cuenta</b><div class="w"><canvas id="c5"></canvas></div></div>
@@ -100,26 +107,26 @@ table{font-size:14px}
 <section id="o" hidden aria-labelledby="heading-o">
  <h1 id="heading-o">Objetivos</h1>
  <button class="b back-link" onclick="tab('i')">← Más</button>
- <div class="card row"><input id="gn" placeholder="Objetivo (viaje, fondo de emergencia…)" size="28"><input id="gt" placeholder="Meta €" size="9"><input id="gd" type="date" title="Fecha límite (opcional)"><button class="b" onclick="addGoal()">Crear objetivo</button></div>
+<details class="entry-disclosure"><summary>+ Nuevo objetivo</summary> <div class="card row"><input id="gn" placeholder="Objetivo (viaje, fondo de emergencia…)" size="28"><input id="gt" placeholder="Meta €" size="9"><input id="gd" type="date" title="Fecha límite (opcional)"><button class="b" onclick="addGoal()">Crear objetivo</button></div></details>
  <div class="g" id="gl"></div>
 </section>
 <section id="i" hidden aria-labelledby="heading-i">
  <h1 id="heading-i">Más</h1>
  <div class="card row"><button class="b" onclick="tab('o')">Objetivos</button></div>
- <div class="card">
+<details class="entry-disclosure"><summary>Importar Excel</summary> <div class="card">
   <b>Importar tu Excel de presupuesto</b><p class="mu">Descárgalo de Google Sheets (Archivo → Descargar → .xlsx) y súbelo. Lee las hojas 2024, 2025, 2026… y crea un movimiento por categoría y mes. Si hay una hoja «Saldo total», importa también los saldos por cuenta. Importarlo otra vez reemplaza lo importado antes.</p>
   <div class="row"><input id="file" type="file" accept=".xlsx"><button class="b" onclick="upload()">Importar</button></div><div id="res"></div>
- </div>
+ </div></details>
  <h3>Borrar datos</h3>
- <div class="card row"><button class="b" onclick="wipe('imports')">Borrar lo importado</button><button class="b" onclick="wipe('all')" style="background:var(--out)">Borrar todo</button><span class="mu">«Lo importado» son los datos que vinieron de Excel; los fijos y lo escrito a mano se conservan.</span></div>
+<details class="entry-disclosure"><summary>Gestionar borrado de datos</summary> <div class="card row"><button class="b" onclick="wipe('imports')">Borrar lo importado</button><button class="b" onclick="wipe('all')" style="background:var(--out)">Borrar todo</button><span class="mu">«Lo importado» son los datos que vinieron de Excel; los fijos y lo escrito a mano se conservan.</span></div></details>
  <h3>Gastos e ingresos fijos</h3>
  <div class="card"><p class="mu">Se crean solos cada mes desde el mes indicado. Al borrar uno se quitan también sus movimientos de este mes en adelante. «Destino» (solo ahorro) es la cuenta que recibe el dinero.</p>
-  <div class="row"><select id="rk" onchange="recurringAccounts()"><option>gasto</option><option>ingreso</option><option>ahorro</option></select><input id="rg" list="dl" placeholder="Categoría"><input id="rn" placeholder="Concepto" size="22"><input id="ra" placeholder="Importe" size="8"><input id="rd" type="number" min="1" max="31" value="1" style="width:64px" title="Día del mes"><input id="rx" list="da" value="" size="7" title="Cuenta"><input id="ry" hidden list="da" placeholder="Destino" size="9"><input id="rs" type="month" title="Desde"><button class="b" onclick="addRec()">Añadir</button></div><span id="recerror" role="alert"></span><div id="rl"></div></div>
+<details class="entry-disclosure"><summary>+ Nuevo movimiento fijo</summary>  <div class="row"><select id="rk" onchange="recurringAccounts()"><option>gasto</option><option>ingreso</option><option>ahorro</option></select><input id="rg" list="dl" placeholder="Categoría"><input id="rn" placeholder="Concepto" size="22"><input id="ra" placeholder="Importe" size="8"><input id="rd" type="number" min="1" max="31" value="1" style="width:64px" title="Día del mes"><input id="rx" list="da" value="" size="7" title="Cuenta"><input id="ry" hidden list="da" placeholder="Destino" size="9"><input id="rs" type="month" title="Desde"><button class="b" onclick="addRec()">Añadir</button></div><span id="recerror" role="alert"></span></details><div id="rl"></div></div>
  <h3>Reglas automáticas</h3>
  <div class="card"><p class="mu">Al añadir un movimiento sin categoría, si el concepto contiene el texto, se asignan la categoría y las etiquetas.</p>
-  <div class="row"><input id="rp" placeholder="Concepto contiene…"><input id="rc" list="dl" placeholder="Categoría"><input id="rt" placeholder="Etiquetas (coma)"><button class="b" onclick="addRule()">Añadir regla</button><button class="b" onclick="applyRules()">Aplicar a lo existente</button></div><div id="rr"></div></div>
+<details class="entry-disclosure"><summary>+ Nueva regla</summary>  <div class="row"><input id="rp" placeholder="Concepto contiene…"><input id="rc" list="dl" placeholder="Categoría"><input id="rt" placeholder="Etiquetas (coma)"><button class="b" onclick="addRule()">Añadir regla</button><button class="b" onclick="applyRules()">Aplicar a lo existente</button></div></details><div id="rr"></div></div>
  <h3>Renombrar o fusionar categoría</h3>
- <div class="card row"><select id="cs"></select><input id="nw" placeholder="Nuevo nombre (si ya existe, se fusionan)"><button class="b" onclick="ren()">Aplicar</button></div>
+<details class="entry-disclosure"><summary>Renombrar categoría</summary> <div class="card row"><select id="cs"></select><input id="nw" placeholder="Nuevo nombre (si ya existe, se fusionan)"><button class="b" onclick="ren()">Aplicar</button></div></details>
 </section>
 
 <script>
@@ -132,7 +139,7 @@ const PAL=['#2f5fd0','#e08a1e','#2a9d8f','#c8453a','#8e5cb5','#6b7a90','#b5a02a'
 let S=[],CH={};
 MN.forEach((m,i)=>$('#mm').add(new Option(m,String(i+1).padStart(2,'0'))));
 const LD=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};$('#fd').value=LD();$('#mon').value=$('#fd').value.slice(0,7);$('#bd').value=$('#fd').value;$('#bm').value=$('#mon').value;
-function tab(n){document.querySelectorAll('section').forEach(s=>s.hidden=s.id!=n);
+function tab(n){document.querySelectorAll('.entry-disclosure[open]').forEach(d=>d.open=false);document.querySelectorAll('section').forEach(s=>s.hidden=s.id!=n);
  document.querySelectorAll('nav button').forEach(b=>{const active=b.id==='t-'+(n==='o'?'i':n);b.classList.toggle('on',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
  window.scrollTo(0,0);
  ({d:dash,m:list,b:budget,p:patri,o:goals,i:settings})[n]();}
@@ -163,7 +170,7 @@ async function list(){const tg=$('#tf').value,r=await api(tg?'tx?tag='+encodeURI
 function movementAccounts(){const transfer=$('#fk').value==='ahorro';$('#fy').hidden=!transfer;$('#fy').required=transfer;$('#fx').placeholder=$('#fk').value==='ingreso'?'Cuenta destino':'Cuenta origen';}
 function accountError(b){return !b.account?'Indica una cuenta.':b.kind==='ahorro'&&(!b.dest||b.account.toLowerCase()===b.dest.toLowerCase())?'Indica dos cuentas diferentes.':'';}
 async function add(){const b={date:$('#fd').value,kind:$('#fk').value,category:$('#fc').value.trim(),account:$('#fx').value.trim(),dest:$('#fk').value==='ahorro'?$('#fy').value.trim():'',tags:$('#ft').value.replace(/\s*,\s*/g,',').trim(),concept:$('#fn').value.trim(),amount:parseFloat($('#fa').value.replace(',','.'))};
- const error=accountError(b);$('#txerror').textContent=error;if(error||!(b.amount>0))return;const result=await api('tx',J('POST',b));if(result.error){$('#txerror').textContent=result.error;return;}$('#fn').value=$('#fa').value=$('#ft').value='';$('#mon').value=b.date.slice(0,7);list();}
+ const error=accountError(b);$('#txerror').textContent=error;if(error||!(b.amount>0))return;const result=await api('tx',J('POST',b));if(result.error){$('#txerror').textContent=result.error;return;}$('#fn').value=$('#fa').value=$('#ft').value='';$('#mon').value=b.date.slice(0,7);$('#fd').closest('details').open=false;list();}
 async function del(id){await api('tx/'+id,{method:'DELETE'});list();}
 async function upload(){const f=$('#file').files[0];if(!f){$('#res').textContent='Elige un archivo .xlsx.';return}
  const u=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));
@@ -210,13 +217,13 @@ async function assignSelected(table){
  await patri();if($('#assignmentPanel'))await showAssignments();
 }
 let ACS=[];async function lockAcct(i,v){await Q('acct',{name:ACS[i],locked:v?1:0});patri();}
-async function addBal(){const b={date:$('#bd').value,account:$('#ba').value.trim(),amount:parseFloat($('#bv').value.replace(',','.'))};if(!b.account||isNaN(b.amount))return;await Q('balance',b);$('#bv').value='';patri();}
+async function addBal(){const b={date:$('#bd').value,account:$('#ba').value.trim(),amount:parseFloat($('#bv').value.replace(',','.'))};if(!b.account||isNaN(b.amount))return;const result=await Q('balance',b);if(result?.error){alert(result.error);return;}$('#bv').value='';$('#bd').closest('details').open=false;patri();}
 async function goals(){const G=await api('goal');
  $('#gl').innerHTML=G.map(g=>{const p=g.target?g.saved/g.target:0,left=Math.max(g.target-g.saved,0);let h='';
   if(g.deadline&&left>0){const n=Math.max(1,Math.ceil((new Date(g.deadline)-new Date())/2.63e9));h=` · ${eur(left/n)} al mes hasta el ${g.deadline}`}
   return `<div class="card"><div class="row" style="justify-content:space-between;margin:0"><b>${esc(g.name)}</b>${X('',`D('goal',${g.id}).then(goals)`)}</div><div class="bar" style="margin:8px 0"><i style="width:${Math.min(p*100,100)}%;background:var(--in)"></i></div><span>${eur(g.saved)} de ${eur(g.target)} (${Math.round(p*100)} %)</span><small>${left>0?` · faltan ${eur(left)}${h}`:' · Conseguido'}</small><div class="row" style="margin:8px 0 0"><input id="ga${g.id}" placeholder="Importe" size="8"><button class="b" onclick="goalAdd(${g.id})">Añadir al objetivo</button></div></div>`}).join('')||'<p class="mu">Todavía no tienes objetivos. Crea el primero arriba.</p>';}
 async function goalAdd(id){const a=parseFloat($('#ga'+id).value.replace(',','.'));if(isNaN(a))return;await Q('goal_add',{id,amount:a});goals();}
-async function addGoal(){const t=parseFloat($('#gt').value.replace(',','.')),n=$('#gn').value.trim();if(!n||!(t>0))return;await Q('goal',{name:n,target:t,deadline:$('#gd').value});$('#gn').value=$('#gt').value='';goals();}
+async function addGoal(){const t=parseFloat($('#gt').value.replace(',','.')),n=$('#gn').value.trim();if(!n||!(t>0))return;await Q('goal',{name:n,target:t,deadline:$('#gd').value});$('#gn').value=$('#gt').value='';$('#gn').closest('details').open=false;goals();}
 function settings(){cats();rules();recs();}
 async function rules(){const R=await api('rule');$('#rr').innerHTML=R.map(r=>`<div class="row" style="margin:4px 0">«${esc(r.pattern)}» → <b>${esc(r.category||'—')}</b> <small>${esc(r.tags||'')}</small>${X('',`D('rule',${r.id}).then(rules)`)}</div>`).join('');}
 async function addRule(){const b={pattern:$('#rp').value.trim(),category:$('#rc').value.trim(),tags:$('#rt').value.replace(/\s*,\s*/g,',').trim()};if(!b.pattern||(!b.category&&!b.tags))return;await Q('rule',b);$('#rp').value=$('#rc').value=$('#rt').value='';rules();}
@@ -228,6 +235,6 @@ async function recs(){recurringAccounts();accsel();const R=await api('rec');
  $('#rl').innerHTML=R.map(r=>`<div class="row" style="margin:4px 0"><b>${esc(r.concept)}</b> ${eur(r.amount)} <small>${r.kind} · ${esc(r.category)} · día ${r.day} · ${esc(r.account||'sin cuenta')}${r.dest?' → '+esc(r.dest):''} · desde ${r.start}</small>${X('',`D('rec',${r.id}).then(recs)`)}</div>`).join('')
   +(R.length?`<p class="mu">Al mes: ingresos ${eur(t('ingreso'))} · gastos ${eur(t('gasto'))} · ahorro ${eur(t('ahorro'))}</p>`:'');}
 async function addRec(){const b={kind:$('#rk').value,category:$('#rg').value.trim()||'Sin categoría',concept:$('#rn').value.trim(),amount:parseFloat($('#ra').value.replace(',','.')),day:parseInt($('#rd').value)||1,account:$('#rx').value.trim(),dest:$('#rk').value==='ahorro'?$('#ry').value.trim():'',start:$('#rs').value};
- const error=accountError(b);if(error){$('#recerror').textContent=error;return;}if(!b.concept||!(b.amount>0))return;const result=await Q('rec',b);if(result?.error){$('#recerror').textContent=result.error;return;}$('#recerror').textContent='';$('#rn').value=$('#ra').value=$('#ry').value='';recs();}
+ const error=accountError(b);if(error){$('#recerror').textContent=error;return;}if(!b.concept||!(b.amount>0))return;const result=await Q('rec',b);if(result?.error){$('#recerror').textContent=result.error;return;}$('#recerror').textContent='';$('#rn').value=$('#ra').value=$('#ry').value='';$('#rk').closest('details').open=false;recs();}
 movementAccounts();tab('d');
 </script></body></html>
