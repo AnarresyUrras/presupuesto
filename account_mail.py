@@ -1,4 +1,4 @@
-"""Transactional account email via the Resend HTTPS API."""
+"""Transactional account email via the Brevo HTTPS API."""
 import json
 import logging
 import os
@@ -8,7 +8,7 @@ from urllib.parse import urlencode, urlsplit
 
 logger = logging.getLogger(__name__)
 
-RESEND_URL = "https://api.resend.com/emails"
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
 
 
 def send_account_email(email, token, purpose):
@@ -30,10 +30,11 @@ def send_account_email(email, token, purpose):
     else:
         raise ValueError("Invalid purpose")
     link = origin.rstrip("/") + path + "#" + urlencode({"token": token})
-    payload = {"from": sender, "to": [email], "subject": subject,
-               "text": message + "\n\n" + link + "\n\nSi no solicitaste este correo, puedes ignorarlo."}
-    request = Request(RESEND_URL, data=json.dumps(payload).encode("utf-8"),
-                      headers={"Authorization": "Bearer " + key,
+    payload = {"sender": {"name": "Presupuesto", "email": sender}, "to": [{"email": email}], "subject": subject,
+               "textContent": message + "\n\n" + link + "\n\nSi no solicitaste este correo, puedes ignorarlo."}
+    request = Request(BREVO_URL, data=json.dumps(payload).encode("utf-8"),
+                      headers={"api-key": key,
+                               "Accept": "application/json",
                                "Content-Type": "application/json",
                                "User-Agent": "Presupuesto/1.0"}, method="POST")
     try:
