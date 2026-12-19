@@ -143,6 +143,21 @@ def networth(c):
             'unassigned_count': len(rows) - len(txs)}
 
 
+def reservation_shortfalls(c):
+    """Return current uncovered reservations by account."""
+    reserved = dict(c.execute("SELECT account,SUM(amount) FROM goal_allocation GROUP BY account HAVING SUM(amount)>0").fetchall())
+    if not reserved:
+        return {}
+    balances = {name.lower(): values[-1] for name, values in networth(c)['accounts'].items()}
+    return {name: max(0, round(amount - balances.get(name, 0), 2))
+            for name, amount in reserved.items()}
+
+
+def worsens_reservations(c, before):
+    return any(value > before.get(name, 0)
+               for name, value in reservation_shortfalls(c).items())
+
+
 def valid_month(value):
     return isinstance(value, str) and valid_date(value + '-01')
 
@@ -211,6 +226,12 @@ def init():
             CREATE TABLE IF NOT EXISTS balance(id INTEGER PRIMARY KEY, date TEXT, account TEXT, amount REAL, source TEXT DEFAULT 'manual');
             CREATE TABLE IF NOT EXISTS rule(id INTEGER PRIMARY KEY, pattern TEXT, category TEXT, tags TEXT);
             CREATE TABLE IF NOT EXISTS goal(id INTEGER PRIMARY KEY, name TEXT, target REAL, saved REAL DEFAULT 0, deadline TEXT);''')
+        if 'account' not in {r['name'] for r in c.execute("PRAGMA table_info(goal)")}:
+            c.execute("ALTER TABLE goal ADD COLUMN account TEXT NOT NULL DEFAULT ''")
+        c.execute("DROP INDEX IF EXISTS goal_account_unique")
+        c.execute("""CREATE TABLE IF NOT EXISTS goal_allocation(
+            id INTEGER PRIMARY KEY, goal_id INTEGER NOT NULL, account TEXT NOT NULL,
+            date TEXT NOT NULL, amount REAL NOT NULL)""")
         init_budgets(c)
         c.execute("CREATE TABLE IF NOT EXISTS account_type(name TEXT PRIMARY KEY, kind TEXT NOT NULL)")
         c.execute("""CREATE TABLE IF NOT EXISTS valuation(
@@ -380,7 +401,17 @@ class H(BaseHTTPRequestHandler):
                 if not valid_month(month):
                     return self.out({'error': 'Mes inválido.'}, status=400)
                 return self.out(effective_budgets(c, month))
-            elif u.path in ('/api/balance', '/api/rule', '/api/goal', '/api/rec', '/api/valuation'):
+            elif u.path == '/api/goal_allocation':
+                r = c.execute('SELECT a.*,g.name FROM goal_allocation a JOIN goal g ON g.id=a.goal_id ORDER BY date DESC,a.id DESC').fetchall()
+            elif u.path == '/api/goal':
+                accounts = {k.lower(): v[-1] for k, v in networth(c)['accounts'].items()}
+                goals = [dict(g) for g in c.execute("SELECT * FROM goal ORDER BY id")]
+                for g in goals:
+                    g['allocations'] = [dict(a) for a in c.execute(
+                        "SELECT * FROM goal_allocation WHERE goal_id=? ORDER BY date,id", (g['id'],))]
+                    g['saved'] = round(g['saved'] + sum(a['amount'] for a in g['allocations']), 2)
+                return self.out(goals)
+            elif u.path in ('/api/balance', '/api/rule', '/api/rec', '/api/valuation'):
                 r = c.execute(f"SELECT * FROM {u.path[5:]} ORDER BY 1").fetchall()
             else:
                 return self.out([])
@@ -400,14 +431,19 @@ class H(BaseHTTPRequestHandler):
                 or not assigned(b.get('kind'), b.get('account'), b.get('dest'))):
             return self.out({'error': 'Revisa la fecha, importe y cuentas.'}, status=400)
         with db() as c:
+            c.execute('BEGIN IMMEDIATE')
             row = c.execute("SELECT * FROM tx WHERE id=?", (match[1],)).fetchone()
             if row is None:
                 return self.out({'error': 'Movimiento no encontrado.'}, status=404)
             if row['rec_id'] is not None and row['date'][:7] != b['date'][:7]:
                 return self.out({'error': 'Un movimiento recurrente solo puede cambiar de día dentro del mismo mes.'}, status=400)
+            before = reservation_shortfalls(c)
             c.execute("""UPDATE tx SET date=?,kind=?,category=?,concept=?,amount=?,tags=?,account=?,dest=?
                 WHERE id=?""", (b['date'], b['kind'], b['category'].strip(), b['concept'], b['amount'],
                 b['tags'], b['account'].strip(), (b.get('dest') or '').strip() if b['kind']=='ahorro' else '', match[1]))
+            if worsens_reservations(c, before):
+                c.rollback()
+                return self.out({'error': 'Libera primero el dinero reservado para objetivos.'}, status=400)
         self.out({'ok': 1})
 
     def do_POST(self):
@@ -440,9 +476,14 @@ class H(BaseHTTPRequestHandler):
                 b['account'] = b['account'].strip()
                 b['dest'] = (b.get('dest') or '').strip() if b['kind'] == 'ahorro' else ''
             if p == '/api/tx':
+                c.execute('BEGIN IMMEDIATE')
+                before = reservation_shortfalls(c)
                 cg, tg = apply_rules(c, b['concept'], b['category'].strip(), b.get('tags', ''))
                 c.execute("INSERT INTO tx(date,kind,category,concept,amount,tags,account,dest,created) VALUES(?,?,?,?,?,?,?,?,?)",
                           (b['date'], b['kind'], cg, b['concept'], b['amount'], tg, b['account'], b['dest'], now()))
+                if worsens_reservations(c, before):
+                    c.rollback()
+                    return self.out({'error': 'Libera primero el dinero reservado para objetivos.'}, status=400)
             elif p == '/api/assign_accounts':
                 table = b.get('table')
                 ids = b.get('ids')
@@ -504,9 +545,54 @@ class H(BaseHTTPRequestHandler):
                         n += 1
                 return self.out({'n': n})
             elif p == '/api/goal':
-                c.execute("INSERT INTO goal(name,target,deadline) VALUES(?,?,?)", (b['name'], b['target'], b['deadline']))
+                name, target, deadline, account = (b.get('name'), b.get('target'),
+                                                   b.get('deadline', ''), b.get('account', ''))
+                goal_id = b.get('id')
+                if (not isinstance(name, str) or not name.strip()
+                        or not valid_amount(target) or target <= 0
+                        or (deadline != '' and not valid_date(deadline))
+                        or not isinstance(account, str)
+                        or (goal_id is not None and type(goal_id) is not int)):
+                    return self.out({'error': 'Revisa el nombre, importe y fecha.'}, status=400)
+                account = account.strip().lower()
+                c.execute("BEGIN IMMEDIATE")
+                old = c.execute("SELECT * FROM goal WHERE id=?", (goal_id,)).fetchone()
+                if goal_id is not None and old is None:
+                    return self.out({'error': 'Objetivo no encontrado.'}, status=404)
+                accounts = {k.lower() for k in networth(c)['accounts']}
+                if account and account not in accounts:
+                    return self.out({'error': 'Cuenta inexistente.'}, status=400)
+                if old:
+                    c.execute("UPDATE goal SET name=?,target=?,deadline=?,account=? WHERE id=?",
+                              (name.strip(), target, deadline, account, goal_id))
+                else:
+                    c.execute("INSERT INTO goal(name,target,deadline,account) VALUES(?,?,?,?)",
+                              (name.strip(), target, deadline, account))
             elif p == '/api/goal_add':
-                c.execute("UPDATE goal SET saved=saved+? WHERE id=?", (b['amount'], b['id']))
+                amount, goal_id, account, date = (b.get('amount'), b.get('id'),
+                                                  b.get('account'), b.get('date'))
+                if (not valid_amount(amount) or amount == 0 or type(goal_id) is not int
+                        or not isinstance(account, str) or not valid_date(date)
+                        or date != datetime.date.today().isoformat()):
+                    return self.out({'error': 'Introduce cuenta, importe y fecha de hoy.'}, status=400)
+                account = account.strip().lower()
+                c.execute("BEGIN IMMEDIATE")
+                goal = c.execute("SELECT * FROM goal WHERE id=?", (goal_id,)).fetchone()
+                accounts = {k.lower(): v[-1] for k, v in networth(c)['accounts'].items()}
+                if not goal or account not in accounts:
+                    return self.out({'error': 'Cuenta u objetivo inexistente.'}, status=400)
+                saved = goal['saved'] + c.execute(
+                    "SELECT COALESCE(SUM(amount),0) FROM goal_allocation WHERE goal_id=?", (goal_id,)).fetchone()[0]
+                remaining = max(0, round(goal['target'] - saved, 2))
+                if amount > 0 and round(amount, 2) > remaining:
+                    return self.out({'error': f'El objetivo admite como máximo {remaining:.2f} € adicionales.'}, status=400)
+                reserved = c.execute("SELECT COALESCE(SUM(amount),0) FROM goal_allocation WHERE account=?", (account,)).fetchone()[0]
+                allocated = c.execute("SELECT COALESCE(SUM(amount),0) FROM goal_allocation WHERE account=? AND goal_id=?", (account,goal_id)).fetchone()[0]
+                if (amount > 0 and round(reserved+amount,2) > round(accounts[account],2)
+                        or amount < 0 and round(allocated+amount,2) < 0):
+                    return self.out({'error': 'Saldo libre o asignación insuficiente.'}, status=400)
+                c.execute("INSERT INTO goal_allocation(goal_id,account,date,amount) VALUES(?,?,?,?)",
+                          (goal_id,account,date,amount))
             elif p == '/api/account_type':
                 name, kind = b.get('name'), b.get('kind')
                 if not isinstance(name, str) or not name.strip() or kind not in ('cash', 'investment'):
@@ -539,14 +625,21 @@ class H(BaseHTTPRequestHandler):
         if t in ('tx', 'balance', 'rule', 'goal', 'rec', 'valuation'):
             with db() as c:
                 if t == 'tx':
+                    c.execute('BEGIN IMMEDIATE')
+                    before = reservation_shortfalls(c)
                     row = c.execute('SELECT rec_id,date FROM tx WHERE id=?', (i,)).fetchone()
                     if row and row['rec_id'] is not None:
                         c.execute('INSERT OR IGNORE INTO rec_skip VALUES(?,?)', (row['rec_id'], row['date'][:7]))
+                if t == 'goal':
+                    c.execute('DELETE FROM goal_allocation WHERE goal_id=?', (i,))
                 if t == 'rec':
                     c.execute('DELETE FROM rec_skip WHERE rec_id=?', (i,))
                     c.execute("DELETE FROM tx WHERE rec_id=? AND substr(date,1,7)>=?",
                               (i, datetime.date.today().strftime('%Y-%m')))
                 c.execute(f"DELETE FROM {t} WHERE id=?", (i,))
+                if t == "tx" and worsens_reservations(c, before):
+                    c.rollback()
+                    return self.out({"error": "Libera primero el dinero reservado para objetivos."}, status=400)
         self.out({'ok': 1})
 
 
