@@ -43,6 +43,11 @@ def application(environ, start_response):
         request.out({"status": "ok", "financial_access": "disabled"})
     elif method == "GET" and path in PUBLIC_STATIC:
         request.do_GET()
+    elif method == "GET" and path in ("/forgot", "/resend", "/verify", "/reset"):
+        if environ.get("wsgi.url_scheme") != "https":
+            request.out({"error": "HTTPS required"}, status=403)
+        else:
+            request.out((Path(BASE) / "account_action.html").read_bytes(), "text/html; charset=utf-8")
     elif method == "GET" and path == "/login":
         if environ.get("wsgi.url_scheme") != "https":
             request.out({"error": "HTTPS required"}, status=403)
