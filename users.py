@@ -1,7 +1,7 @@
 """User identity storage for multi-user authentication."""
 import re
 import sqlite3
-from auth import hash_password, verify_password
+from auth import hash_password, verify_password, new_token, token_digest, SESSION_SECONDS
 from auth_store import AuthStore
 
 
@@ -23,6 +23,10 @@ class UserStore(AuthStore):
                 email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
                 verified INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1))
+            )""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS user_sessions (
+                digest TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+                csrf TEXT NOT NULL, expires INTEGER NOT NULL
             )""")
 
     def register(self, email, password):
@@ -47,3 +51,30 @@ class UserStore(AuthStore):
         if row and verify_password(password, row[1]) and row[2]:
             return row[0]
         return None
+
+    def create_user_session(self, user_id):
+        token, csrf = new_token(), new_token()
+        now = int(self.clock())
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if not conn.execute("SELECT 1 FROM users WHERE id = ? AND verified = 1", (user_id,)).fetchone():
+                raise ValueError("Account unavailable")
+            conn.execute("DELETE FROM user_sessions WHERE expires <= ?", (now,))
+            conn.execute("INSERT INTO user_sessions VALUES (?, ?, ?, ?)",
+                         (token_digest(token), user_id, csrf, now + SESSION_SECONDS))
+        return token, csrf
+
+    def user_session(self, token):
+        if not isinstance(token, str) or len(token) != 43 or not token.isascii():
+            return None
+        with self.connection() as conn:
+            row = conn.execute("""SELECT s.user_id, s.csrf FROM user_sessions s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.digest = ? AND s.expires > ? AND u.verified = 1""",
+                (token_digest(token), int(self.clock()))).fetchone()
+        return row
+
+    def revoke_user_session(self, token):
+        if isinstance(token, str) and len(token) == 43 and token.isascii():
+            with self.connection() as conn:
+                conn.execute("DELETE FROM user_sessions WHERE digest = ?", (token_digest(token),))
