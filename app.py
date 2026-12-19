@@ -73,9 +73,13 @@ def networth(c):
     """Reconcile each account against its latest snapshot, or start at zero."""
     today = datetime.date.today().isoformat()
     snaps = c.execute("SELECT * FROM balance WHERE date<=? ORDER BY date,id", (today,)).fetchall()
+    valuations = c.execute("SELECT * FROM valuation WHERE date<=? ORDER BY date,id", (today,)).fetchall()
+    snaps = sorted([dict(s) for s in snaps] + [dict(v, created=None) for v in valuations],
+                   key=lambda s: (s['date'], s['created'] is None, s['id']))
     rows = c.execute("SELECT * FROM tx WHERE date<=? ORDER BY date,id", (today,)).fetchall()
     txs = [t for t in rows if assigned(t['kind'], t['account'], t['dest'])]
-    accts = {}
+    types = {r["name"]: r["kind"] for r in c.execute("SELECT * FROM account_type")}
+    accts = {k: k for k in types}
     for sn in snaps:
         name = (sn['account'] or '').strip()
         if name:
@@ -118,6 +122,7 @@ def networth(c):
     locked = {r['name'].strip().lower() for r in c.execute("SELECT name FROM acct WHERE locked=1")}
     return {'dates': dates, 'accounts': out,
             'locked': [name for k, name in accts.items() if k in locked],
+            'types': {name: types.get(k, 'cash') for k, name in accts.items()},
             'unassigned_count': len(rows) - len(txs)}
 
 
@@ -190,6 +195,10 @@ def init():
             CREATE TABLE IF NOT EXISTS rule(id INTEGER PRIMARY KEY, pattern TEXT, category TEXT, tags TEXT);
             CREATE TABLE IF NOT EXISTS goal(id INTEGER PRIMARY KEY, name TEXT, target REAL, saved REAL DEFAULT 0, deadline TEXT);''')
         init_budgets(c)
+        c.execute("CREATE TABLE IF NOT EXISTS account_type(name TEXT PRIMARY KEY, kind TEXT NOT NULL)")
+        c.execute("""CREATE TABLE IF NOT EXISTS valuation(
+            id INTEGER PRIMARY KEY, account TEXT NOT NULL, date TEXT NOT NULL,
+            amount REAL NOT NULL, UNIQUE(account,date))""")
         c.execute('CREATE TABLE IF NOT EXISTS rec_skip(rec_id INTEGER, month TEXT, PRIMARY KEY(rec_id,month))')
         try:
             c.execute("ALTER TABLE tx ADD COLUMN tags TEXT DEFAULT ''")
@@ -354,7 +363,7 @@ class H(BaseHTTPRequestHandler):
                 if not valid_month(month):
                     return self.out({'error': 'Mes inválido.'}, status=400)
                 return self.out(effective_budgets(c, month))
-            elif u.path in ('/api/balance', '/api/rule', '/api/goal', '/api/rec'):
+            elif u.path in ('/api/balance', '/api/rule', '/api/goal', '/api/rec', '/api/valuation'):
                 r = c.execute(f"SELECT * FROM {u.path[5:]} ORDER BY 1").fetchall()
             else:
                 return self.out([])
@@ -481,6 +490,22 @@ class H(BaseHTTPRequestHandler):
                 c.execute("INSERT INTO goal(name,target,deadline) VALUES(?,?,?)", (b['name'], b['target'], b['deadline']))
             elif p == '/api/goal_add':
                 c.execute("UPDATE goal SET saved=saved+? WHERE id=?", (b['amount'], b['id']))
+            elif p == '/api/account_type':
+                name, kind = b.get('name'), b.get('kind')
+                if not isinstance(name, str) or not name.strip() or kind not in ('cash', 'investment'):
+                    return self.out({'error': 'Cuenta o tipo inválido.'}, status=400)
+                c.execute("INSERT OR REPLACE INTO account_type VALUES(?,?)", (name.strip().lower(), kind))
+            elif p == '/api/valuation':
+                name, date, amount = b.get('account'), b.get('date'), b.get('amount')
+                if (not isinstance(name, str) or not name.strip() or not valid_date(date)
+                        or date > datetime.date.today().isoformat()
+                        or not valid_amount(amount) or amount < 0):
+                    return self.out({'error': 'Revisa la cuenta, fecha y valoración.'}, status=400)
+                name = name.strip().lower()
+                if not c.execute("SELECT 1 FROM account_type WHERE name=? AND kind='investment'", (name,)).fetchone():
+                    return self.out({'error': 'Selecciona una cuenta de inversión.'}, status=400)
+                c.execute("""INSERT INTO valuation(account,date,amount) VALUES(?,?,?)
+                    ON CONFLICT(account,date) DO UPDATE SET amount=excluded.amount""", (name,date,amount))
             elif p == '/api/acct':
                 c.execute("INSERT OR REPLACE INTO acct VALUES(?,?)", (b['name'].strip().lower(), b['locked']))
             elif p == '/api/rec':
@@ -494,7 +519,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         _, t, i = self.path.strip('/').split('/')
-        if t in ('tx', 'balance', 'rule', 'goal', 'rec'):
+        if t in ('tx', 'balance', 'rule', 'goal', 'rec', 'valuation'):
             with db() as c:
                 if t == 'tx':
                     row = c.execute('SELECT rec_id,date FROM tx WHERE id=?', (i,)).fetchone()
