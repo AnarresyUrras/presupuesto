@@ -1,4 +1,4 @@
-"""Financial dispatcher tests without enabling public WSGI routes."""
+"""Financial isolation tests through the opt-in WSGI entry point."""
 import io
 import json
 from pathlib import Path
@@ -6,9 +6,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from cloud_financial import handle_financial
 from invitations import InvitationStore
-from wsgi import WSGIRequest
+from wsgi import application
 
 
 class CloudFinancialTests(unittest.TestCase):
@@ -20,6 +19,7 @@ class CloudFinancialTests(unittest.TestCase):
         settings = patch.dict("os.environ", {
             "PRESUPUESTO_CLOUD_DB": str(self.cloud),
             "PRESUPUESTO_ORIGIN": self.origin,
+            "PRESUPUESTO_FINANCIAL_ENABLED": "true",
         })
         settings.start()
         self.addCleanup(settings.stop)
@@ -44,9 +44,11 @@ class CloudFinancialTests(unittest.TestCase):
             "HTTP_ORIGIN": self.origin if origin is None else origin,
             "wsgi.input": io.BytesIO(data), "wsgi.url_scheme": scheme,
         }
-        request = WSGIRequest(env)
-        handle_financial(request, env, method, path)
-        return request.status, json.loads(request.wfile.getvalue())
+        result = {}
+        def start_response(status, headers):
+            result["status"] = int(status.split()[0])
+        response = b"".join(application(env, start_response))
+        return result["status"], json.loads(response)
 
     def test_denied_requests_do_not_provision(self):
         self.assertEqual(self.request("GET", "/api/summary", self.personal[1])[0], 400)
@@ -81,3 +83,11 @@ class CloudFinancialTests(unittest.TestCase):
         self.store.remove_member(owner, self.shared, self.users[1])
         self.assertEqual(self.request("GET", "/api/summary", self.shared, 1)[0], 400)
         self.assertEqual(self.request("GET", "/api/summary", self.shared)[0], 200)
+
+    def test_feature_gate_and_unknown_routes(self):
+        with patch.dict("os.environ", {"PRESUPUESTO_FINANCIAL_ENABLED": "false"}):
+            self.assertEqual(self.request("GET", "/api/summary", self.personal[0])[0], 503)
+        self.assertEqual(self.request("GET", "/health", self.personal[0])[1]["financial_access"], "enabled")
+        self.assertEqual(self.request("GET", "/", self.personal[0])[0], 503)
+        self.assertEqual(self.request("POST", "/api/unknown", self.personal[0], body={})[0], 503)
+        self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())
