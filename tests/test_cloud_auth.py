@@ -68,3 +68,17 @@ class CloudAuthTests(unittest.TestCase):
         cookie = login["headers"]["Set-Cookie"].split(";")[0]
         self.assertEqual(self.request("/api/summary", cookie=cookie)["status"], 503)
         self.assertFalse(self.db.exists())
+
+    def test_registration_disabled_by_default(self):
+        with patch.dict("os.environ", {"PRESUPUESTO_REGISTRATION_ENABLED": "false"}):
+            result = self.request("/register", "POST", {"email": "new@example.test", "password": self.password})
+        self.assertEqual(result["status"], 403)
+
+    def test_registration_requires_verification(self):
+        with patch.dict("os.environ", {"PRESUPUESTO_REGISTRATION_ENABLED": "true"}):
+            body = {"email": "new@example.test", "password": self.password}
+            result = self.request("/register", "POST", body)
+            self.assertEqual(result["status"], 201)
+            self.assertTrue(result["body"]["verification_required"])
+            self.assertEqual(self.request("/login", "POST", body)["status"], 401)
+            self.assertEqual(self.request("/register", "POST", body)["status"], 400)
