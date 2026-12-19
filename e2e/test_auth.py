@@ -1,5 +1,7 @@
 """Browser authentication checks using synthetic data and loopback only."""
 import os
+import ssl
+import trustme
 import tempfile
 import threading
 import unittest
@@ -29,7 +31,10 @@ class AuthBrowserTests(unittest.TestCase):
                 return application(environ, start_response)
 
             with make_server("127.0.0.1", 0, loopback_app) as server:
-                origin = f"http://localhost:{server.server_port}"
+                tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                trustme.CA().issue_cert("127.0.0.1").configure_cert(tls)
+                server.socket = tls.wrap_socket(server.socket, server_side=True)
+                origin = f"https://127.0.0.1:{server.server_port}"
                 # The application requires an HTTPS configured origin. Rewrite
                 # only the actual loopback origin in this test adapter.
                 def test_app(environ, start_response):
@@ -48,7 +53,7 @@ class AuthBrowserTests(unittest.TestCase):
                         with sync_playwright() as playwright:
                             browser = playwright.chromium.launch()
                             try:
-                                page = browser.new_page(viewport={"width": 390, "height": 844})
+                                page = browser.new_page(viewport={"width": 390, "height": 844}, ignore_https_errors=True)
                                 page.goto(origin + "/login")
                                 page.get_by_role("button", name="Crear cuenta", exact=True).click()
                                 page.locator("#email").fill("new@example.test")
@@ -127,7 +132,7 @@ class AuthBrowserTests(unittest.TestCase):
                                 owner_session, _ = invitations.create_user_session(user)
                                 shared = invitations.create_shared_space_for_session(owner_session, "Household")
                                 invite_token = invitations.issue_invitation(owner_session, shared, "pending@example.test")
-                                context = browser.new_context(viewport={"width": 390, "height": 844})
+                                context = browser.new_context(viewport={"width": 390, "height": 844}, ignore_https_errors=True)
                                 try:
                                     invite = context.new_page()
                                     invite.goto(origin + "/invite#token=" + invite_token)
