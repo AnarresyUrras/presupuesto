@@ -1,4 +1,5 @@
 """Financial space metadata; no financial database access."""
+from contextlib import contextmanager
 from users import UserStore
 from auth import token_digest
 
@@ -150,3 +151,16 @@ class SpaceStore(UserStore):
             if selected and any(row["id"] == selected[0] for row in rows):
                 active = selected[0]
             return {"spaces": rows, "active_space_id": active}
+
+    @contextmanager
+    def authorized_financial_space(self, token, space_id):
+        """Serialize financial access with membership and session revocation."""
+        if type(space_id) is not int or not 0 < space_id <= 9223372036854775807:
+            raise ValueError("Space unavailable")
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            user_id = self._session_owner(conn, token)
+            role = self._space_role(conn, user_id, space_id)
+            if role is None:
+                raise ValueError("Space unavailable")
+            yield role
