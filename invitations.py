@@ -107,3 +107,28 @@ class InvitationStore(SpaceStore):
             if self._space_role(conn, user_id, space_id) != "member":
                 raise ValueError("Membership unavailable")
             self._remove_membership(conn, space_id, user_id)
+
+    def membership_details(self, session_token, space_id):
+        if type(space_id) is not int or not 0 < space_id <= 9223372036854775807:
+            raise ValueError("Space unavailable")
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            user_id = self._session_owner(conn, session_token)
+            role = self._space_role(conn, user_id, space_id)
+            if role is None:
+                raise ValueError("Space unavailable")
+            result = {"role": role}
+            if role == "owner":
+                result["members"] = [
+                    {"id": row[0], "email": row[1]}
+                    for row in conn.execute("""SELECT u.id, u.email FROM space_members m
+                        JOIN users u ON u.id = m.user_id WHERE m.space_id = ?
+                        ORDER BY u.id""", (space_id,))
+                ]
+                result["invitations"] = [
+                    {"email": row[0], "expires": row[1]}
+                    for row in conn.execute("""SELECT email, expires FROM space_invitations
+                        WHERE space_id = ? AND expires > ? ORDER BY email""",
+                        (space_id, int(self.clock())))
+                ]
+            return result
