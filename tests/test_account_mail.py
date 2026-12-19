@@ -38,3 +38,10 @@ class AccountMailTests(unittest.TestCase):
     def test_network_error_is_generic(self, send):
         with self.assertRaisesRegex(RuntimeError, "^Mail delivery unavailable$"):
             send_account_email("alice@example.test", "token", "reset")
+
+    @patch("account_mail.urlopen", side_effect=URLError("private-token-and-email@example.test"))
+    def test_transport_logs_do_not_disclose_sensitive_data(self, send):
+        with self.assertLogs("account_mail", level="WARNING") as logs:
+            with self.assertRaises(RuntimeError):
+                send_account_email("alice@example.test", "synthetic-token", "reset")
+        self.assertEqual(logs.output, ["WARNING:account_mail:Account mail transport failure"])
