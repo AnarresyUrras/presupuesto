@@ -74,7 +74,8 @@ class CloudAuthTests(unittest.TestCase):
             result = self.request("/register", "POST", {"email": "new@example.test", "password": self.password})
         self.assertEqual(result["status"], 403)
 
-    def test_registration_requires_verification(self):
+    @patch("cloud_auth.send_account_email")
+    def test_registration_requires_verification(self, mail):
         with patch.dict("os.environ", {"PRESUPUESTO_REGISTRATION_ENABLED": "true"}):
             body = {"email": "new@example.test", "password": self.password}
             result = self.request("/register", "POST", body)
