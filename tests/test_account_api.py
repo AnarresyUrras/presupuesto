@@ -77,3 +77,16 @@ class AccountApiTests(unittest.TestCase):
         self.assertEqual(self.request('unassigned')[1]['tx'], [])
         self.assertEqual(self.request('networth')[1]['accounts']['Checking'][-1], 2450)
         self.assertEqual(self.request('assign_accounts', body)[0], 400)
+
+    def test_invalid_financial_inputs_are_rejected(self):
+        body = dict(date='2024-01-01', kind='ingreso', category='Test',
+                    concept='Synthetic', amount=2500, account='Checking')
+        for change in (dict(date='2024-02-30'), dict(account=42),
+                       dict(amount='2500'), dict(amount=True)):
+            self.assertEqual(self.request('tx', dict(body, **change))[0], 400)
+        self.assertEqual(self.request('balance', dict(date='bad', account='Checking', amount=1))[0], 400)
+        recurring = dict(kind='gasto', category='Test', concept='Synthetic',
+                         amount=50, day=1, account='Checking', start='2024-13')
+        self.assertEqual(self.request('rec', recurring)[0], 400)
+        self.assertEqual(self.request('rec', dict(recurring, start='2024-01', day=0))[0], 400)
+        self.assertEqual(self.request('networth')[1]['accounts'], {})
