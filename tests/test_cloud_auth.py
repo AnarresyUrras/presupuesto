@@ -219,3 +219,28 @@ class CloudAuthTests(unittest.TestCase):
         self.assertEqual(self.request("/api/spaces/active", "POST", {"space_id": shared}, **member)["status"], 400)
         self.assertNotEqual(self.request("/api/spaces", cookie=member["cookie"])["body"]["active_space_id"], shared)
         self.assertFalse(self.db.exists())
+
+    @patch("cloud_auth.send_account_email")
+    def test_invitation_quota_requires_authorization(self, mail):
+        store = UserStore(self.db.with_name(self.db.name + ".auth.sqlite"))
+        bob = store.register("bob@example.test", self.password)
+        with store.connection() as conn:
+            conn.execute("UPDATE users SET verified = 1 WHERE id = ?", (bob,))
+
+        def credentials(email):
+            login = self.request("/login", "POST", {"email": email, "password": self.password})
+            self.assertEqual(login["status"], 200)
+            return {"cookie": login["headers"]["Set-Cookie"].split(";")[0],
+                    "csrf": login["body"]["csrf"]}
+
+        owner = credentials(self.email)
+        outsider = credentials("bob@example.test")
+        shared = self.request("/api/spaces", "POST", {"name": "Household"}, **owner)["body"]["id"]
+        body = {"space_id": shared, "email": "bob@example.test"}
+        for _ in range(6):
+            self.assertEqual(self.request("/api/spaces/invite", "POST", body, **outsider)["status"], 400)
+        mail.assert_not_called()
+        for _ in range(5):
+            self.assertEqual(self.request("/api/spaces/invite", "POST", body, **owner)["status"], 202)
+        self.assertEqual(self.request("/api/spaces/invite", "POST", body, **owner)["status"], 429)
+        self.assertEqual(mail.call_count, 5)
