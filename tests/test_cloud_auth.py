@@ -91,8 +91,8 @@ class CloudAuthTests(unittest.TestCase):
             self.assertEqual(self.request("/register", "POST", body)["status"], 201)
             email, token, purpose = mail.call_args.args
             self.assertEqual((email, purpose), (body["email"], "verify"))
-            self.assertEqual(self.request("/verify", "POST", {"token": token})["status"], 200)
-            self.assertEqual(self.request("/verify", "POST", {"token": token})["status"], 400)
+            self.assertEqual(self.request("/verify", "POST", {"token": token, "password": self.password})["status"], 200)
+            self.assertEqual(self.request("/verify", "POST", {"token": token, "password": self.password})["status"], 400)
             self.assertEqual(self.request("/login", "POST", body)["status"], 200)
 
     @patch("cloud_auth.send_account_email")
@@ -127,5 +127,5 @@ class CloudAuthTests(unittest.TestCase):
             self.assertEqual(self.request("/resend", "POST", {"email": email})["status"], 200)
             new = mail.call_args.args[1]
             self.assertNotEqual(old, new)
-            self.assertEqual(self.request("/verify", "POST", {"token": old})["status"], 400)
-            self.assertEqual(self.request("/verify", "POST", {"token": new})["status"], 200)
+            self.assertEqual(self.request("/verify", "POST", {"token": old, "password": self.password})["status"], 400)
+            self.assertEqual(self.request("/verify", "POST", {"token": new, "password": self.password})["status"], 200)
