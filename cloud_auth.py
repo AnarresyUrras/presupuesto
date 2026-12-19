@@ -4,7 +4,9 @@ import os
 from http.cookies import SimpleCookie, CookieError
 import sqlite3
 from auth import SESSION_SECONDS
-from users import UserStore
+from users import normalize_email
+from account_tokens import AccountTokenStore
+from account_mail import send_account_email
 from cloud_config import cloud_database_path
 
 COOKIE = "__Host-presupuesto"
@@ -27,7 +29,7 @@ def _handle_auth(request, environ, method, path):
             raise ValueError("Authentication configuration missing")
         if auth_path.is_symlink():
             raise ValueError("Invalid authentication database path")
-        store = UserStore(auth_path)
+        store = AccountTokenStore(auth_path)
     except (ValueError, OSError, sqlite3.Error):
         return request.out({"error": "Authentication unavailable"}, status=503)
     cookie = SimpleCookie()
@@ -62,10 +64,40 @@ def _handle_auth(request, environ, method, path):
         if not store.reserve_login_attempt():
             return request.out({"error": "Too many attempts"}, status=429)
         try:
-            store.register(body.get("email"), body.get("password"))
+            email = normalize_email(body.get("email"))
+            user_id = store.register(email, body.get("password"))
         except ValueError:
             return request.out({"error": "Invalid registration or account unavailable"}, status=400)
+        try:
+            send_account_email(email, store.issue(user_id, "verify"), "verify")
+        except (ValueError, RuntimeError):
+            return request.out({"error": "Mail delivery unavailable"}, status=503)
         return request.out({"verification_required": True}, status=201)
+    if path in ("/forgot", "/resend"):
+        if not store.reserve_login_attempt():
+            return request.out({"error": "Too many attempts"}, status=429)
+        purpose = "reset" if path == "/forgot" else "verify"
+        try:
+            email = normalize_email(body.get("email"))
+            with store.connection() as conn:
+                row = conn.execute("SELECT id FROM users WHERE email = ? AND verified = ?",
+                                   (email, int(purpose == "reset"))).fetchone()
+            if row:
+                send_account_email(email, store.issue(row[0], purpose), purpose)
+        except (ValueError, RuntimeError):
+            pass
+        return request.out({"accepted": True})
+    if path in ("/verify", "/reset"):
+        if not store.reserve_login_attempt():
+            return request.out({"error": "Too many attempts"}, status=429)
+        purpose = "verify" if path == "/verify" else "reset"
+        try:
+            valid = store.consume(body.get("token"), purpose, body.get("password"))
+        except ValueError:
+            valid = False
+        if not valid:
+            return request.out({"error": "Invalid or expired request"}, status=400)
+        return request.out({"completed": True})
     if path == "/login":
         if not store.reserve_login_attempt():
             return request.out({"error": "Too many attempts"}, status=429)
