@@ -47,3 +47,15 @@ class AccountMailTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 send_account_email("alice@example.test", "synthetic-token", "reset")
         self.assertEqual(logs.output, ["WARNING:account_mail:Account mail transport failure"])
+
+    @patch("account_mail.urlopen")
+    def test_invitation_link(self, send):
+        send.return_value.__enter__.return_value.status = 201
+        send_account_email("bob@example.test", "synthetic-token", "invite")
+        request = send.call_args.args[0]
+        self.assertEqual(request.full_url, "https://api.brevo.com/v3/smtp/email")
+        payload = json.loads(request.data)
+        self.assertEqual(payload["to"], [{"email": "bob@example.test"}])
+        self.assertIn("https://example.test/invite#token=synthetic-token", payload["textContent"])
+        self.assertIn("siete días", payload["textContent"])
+        self.assertIn("invitado", payload["subject"])
