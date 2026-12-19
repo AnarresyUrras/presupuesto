@@ -36,7 +36,7 @@ class AccountTokenStore(UserStore):
     def consume(self, token, purpose, password=None):
         if purpose not in LIFETIMES or not isinstance(token, str) or len(token) != 43 or not token.isascii():
             return False
-        encoded = hash_password(password) if purpose == "reset" else None
+        encoded = hash_password(password)
         with self.connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("""SELECT t.user_id FROM account_tokens t
@@ -48,7 +48,7 @@ class AccountTokenStore(UserStore):
                 return False
             user_id = row[0]
             if purpose == "verify":
-                conn.execute("UPDATE users SET verified = 1 WHERE id = ?", (user_id,))
+                conn.execute("UPDATE users SET verified = 1, password_hash = ? WHERE id = ?", (encoded, user_id))
             else:
                 conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (encoded, user_id))
                 conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
