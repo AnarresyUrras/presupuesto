@@ -92,6 +92,27 @@ class MobileE2E(unittest.TestCase):
         expect(page.locator("#dashboardIncome")).to_contain_text("2.500,00")
         self.assert_no_overflow(page)
 
+    def test_recurring_budget_and_month_override(self):
+        page = self.page(360)
+        page.get_by_role("button", name="Presupuesto", exact=True).click()
+        expect(page.locator("#bl")).to_contain_text("Sin presupuestos")
+        page.get_by_role("button", name="Nuevo presupuesto", exact=True).first.click()
+        page.locator("#budgetCategory").fill("Synthetic food")
+        page.locator("#budgetAmount").fill("300")
+        page.locator("#budgetMode").select_option("monthly")
+        page.get_by_role("button", name="Guardar presupuesto").click()
+        expect(page.locator("#budgetAvailable")).to_contain_text("300,00")
+        page.locator("#b").get_by_role("button", name="Mes siguiente").click()
+        expect(page.locator("#bl")).to_contain_text("Recurrente")
+        page.locator("#bl summary").click()
+        page.get_by_role("button", name="Modificar solo este mes").click()
+        page.locator("#budgetAmount").fill("450")
+        page.get_by_role("button", name="Guardar presupuesto").click()
+        expect(page.locator("#budgetAvailable")).to_contain_text("450,00")
+        page.locator("#b").get_by_role("button", name="Mes siguiente").click()
+        expect(page.locator("#budgetAvailable")).to_contain_text("300,00")
+        self.assert_no_overflow(page)
+
     def test_movements_and_net_worth_persist(self):
         page = self.page(390)
         page.get_by_role("button", name="Movimientos", exact=True).click()
