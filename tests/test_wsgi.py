@@ -10,11 +10,11 @@ from wsgi import application
 
 
 class WSGITests(unittest.TestCase):
-    def request(self, path, method="GET"):
+    def request(self, path, method="GET", scheme="http"):
         environ = {}
         setup_testing_defaults(environ)
         environ.update(PATH_INFO=path, REQUEST_METHOD=method,
-                       CONTENT_LENGTH="0", **{"wsgi.input": io.BytesIO()})
+                       CONTENT_LENGTH="0", **{"wsgi.input": io.BytesIO(), "wsgi.url_scheme": scheme})
         result = {}
 
         def start_response(status, headers, exc_info=None):
@@ -46,3 +46,23 @@ class WSGITests(unittest.TestCase):
                         response = self.request(path, method)
                         self.assertEqual(response["status"], "503 Service Unavailable")
                         self.assertEqual(response["headers"]["Cache-Control"], "no-store")
+
+    def test_cloud_ui_requires_both_flags_and_https(self):
+        with patch.object(app, "db", side_effect=AssertionError("Database accessed")):
+            for financial, ui in (("false", "false"), ("true", "false"), ("false", "true")):
+                with self.subTest(financial=financial, ui=ui), patch.dict("os.environ", {
+                    "PRESUPUESTO_FINANCIAL_ENABLED": financial,
+                    "PRESUPUESTO_UI_ENABLED": ui,
+                }):
+                    self.assertEqual(self.request("/", scheme="https")["status"],
+                                     "503 Service Unavailable")
+            with patch.dict("os.environ", {
+                "PRESUPUESTO_FINANCIAL_ENABLED": "true",
+                "PRESUPUESTO_UI_ENABLED": "true",
+            }):
+                self.assertEqual(self.request("/")["status"], "403 Forbidden")
+                response = self.request("/", scheme="https")
+                self.assertEqual(response["status"], "200 OK")
+                self.assertIn(b'<html data-cloud="true"', response["body"])
+                self.assertEqual(response["headers"]["Cache-Control"], "no-store")
+                self.assertIn("text/html", response["headers"]["Content-Type"])
