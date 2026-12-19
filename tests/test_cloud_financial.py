@@ -1,0 +1,82 @@
+"""Financial dispatcher tests without enabling public WSGI routes."""
+import io
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from cloud_financial import handle_financial
+from invitations import InvitationStore
+from wsgi import WSGIRequest
+
+
+class CloudFinancialTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.cloud = Path(directory.name) / "cloud.sqlite"
+        self.origin = "https://example.test"
+        settings = patch.dict("os.environ", {
+            "PRESUPUESTO_CLOUD_DB": str(self.cloud),
+            "PRESUPUESTO_ORIGIN": self.origin,
+        })
+        settings.start()
+        self.addCleanup(settings.stop)
+        self.store = InvitationStore(self.cloud.with_name(self.cloud.name + ".auth.sqlite"))
+        self.users = [self.store.register(email, "synthetic-password")
+                      for email in ("alice@example.test", "bob@example.test")]
+        with self.store.connection() as conn:
+            conn.execute("UPDATE users SET verified = 1")
+        self.sessions = [self.store.create_user_session(user) for user in self.users]
+        self.personal = [self.store.personal_space(user) for user in self.users]
+        self.shared = self.store.create_shared_space(self.users[0], "Shared")
+
+    def request(self, method, path, space, user=0, body=None, csrf=True, scheme="https", origin=None):
+        token, secret = self.sessions[user]
+        data = json.dumps(body).encode() if body is not None else b""
+        env = {
+            "PATH_INFO": path, "REQUEST_METHOD": method,
+            "CONTENT_LENGTH": str(len(data)), "CONTENT_TYPE": "application/json",
+            "HTTP_COOKIE": "__Host-presupuesto=" + token,
+            "HTTP_X_CSRF_TOKEN": secret if csrf else "",
+            "HTTP_X_SPACE_ID": str(space),
+            "HTTP_ORIGIN": self.origin if origin is None else origin,
+            "wsgi.input": io.BytesIO(data), "wsgi.url_scheme": scheme,
+        }
+        request = WSGIRequest(env)
+        handle_financial(request, env, method, path)
+        return request.status, json.loads(request.wfile.getvalue())
+
+    def test_denied_requests_do_not_provision(self):
+        self.assertEqual(self.request("GET", "/api/summary", self.personal[1])[0], 400)
+        self.assertEqual(self.request("GET", "/api/summary", self.personal[0], csrf=False)[0], 403)
+        self.assertEqual(self.request("GET", "/api/summary", self.personal[0], scheme="http")[0], 403)
+        self.assertEqual(self.request("POST", "/api/wipe", self.personal[0], body={"scope": "all"},
+                                      origin="https://other.test")[0], 403)
+        self.assertEqual(self.request("GET", "/api/summary", "../1")[0], 400)
+        self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())
+
+    def test_transactions_and_wipe_are_space_local(self):
+        for user, amount in enumerate((100, 200)):
+            body = {"date": "2026-01-01", "kind": "income", "category": "Test",
+                    "concept": "Synthetic", "amount": amount, "account": "cash", "dest": ""}
+            self.assertEqual(self.request("POST", "/api/tx", self.personal[user], user, body)[0], 200)
+        for user, amount in enumerate((100, 200)):
+            status, rows = self.request("GET", "/api/summary", self.personal[user], user)
+            self.assertEqual(status, 200)
+            self.assertEqual(rows[0]["t"], amount)
+        self.assertEqual(self.request("POST", "/api/wipe", self.personal[1], body={"scope": "all"})[0], 400)
+        self.assertEqual(self.request("POST", "/api/wipe", self.personal[0], body={"scope": "all"})[0], 200)
+        self.assertEqual(self.request("GET", "/api/summary", self.personal[0])[1], [])
+        self.assertEqual(self.request("GET", "/api/summary", self.personal[1], 1)[1][0]["t"], 200)
+        self.assertFalse(self.cloud.exists())
+
+    def test_membership_revocation_blocks_financial_access(self):
+        owner, member = (session[0] for session in self.sessions)
+        invitation = self.store.issue_invitation(owner, self.shared, "bob@example.test")
+        self.store.accept_invitation(member, invitation)
+        self.assertEqual(self.request("GET", "/api/summary", self.shared, 1)[0], 200)
+        self.store.remove_member(owner, self.shared, self.users[1])
+        self.assertEqual(self.request("GET", "/api/summary", self.shared, 1)[0], 400)
+        self.assertEqual(self.request("GET", "/api/summary", self.shared)[0], 200)
