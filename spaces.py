@@ -106,3 +106,23 @@ class SpaceStore(UserStore):
             user_id = self._session_owner(conn, token)
             return conn.execute("INSERT INTO spaces(owner_id, kind, name) VALUES (?, 'shared', ?)",
                                 (user_id, name.strip())).lastrowid
+
+    def session_spaces(self, token):
+        """Return a consistent authorized snapshot, including the personal default."""
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            user_id = self._session_owner(conn, token)
+            conn.execute("""INSERT INTO spaces(owner_id, kind, name)
+                SELECT ?, 'personal', 'Personal'
+                WHERE NOT EXISTS (SELECT 1 FROM spaces WHERE owner_id = ? AND kind = 'personal')""",
+                (user_id, user_id))
+            rows = [{"id": row[0], "kind": row[1], "name": row[2]}
+                    for row in conn.execute(
+                        "SELECT id, kind, name FROM spaces WHERE owner_id = ? ORDER BY kind, id",
+                        (user_id,))]
+            selected = conn.execute("SELECT space_id FROM active_spaces WHERE session_digest = ?",
+                                    (token_digest(token),)).fetchone()
+            active = next(row["id"] for row in rows if row["kind"] == "personal")
+            if selected and any(row["id"] == selected[0] for row in rows):
+                active = selected[0]
+            return {"spaces": rows, "active_space_id": active}
