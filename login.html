@@ -64,7 +64,7 @@ form.addEventListener('submit', async event => {
     if (response.ok) {
       password.value = '';
       if (registering) {
-        status.textContent = 'Cuenta creada. Revisa tu correo para verificarlo y elegir tu contraseña.';
+        status.textContent = 'Si puedes registrarte, recibirás un correo para elegir tu contraseña. Si no llega, solicita un nuevo enlace.';
       } else {
         location.replace('/');
       }
