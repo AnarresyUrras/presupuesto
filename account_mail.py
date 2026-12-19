@@ -27,6 +27,12 @@ def send_account_email(email, token, purpose):
         subject = "Restablece tu contraseña de Presupuesto"
         message = "Restablece tu contraseña. El enlace caduca en 30 minutos."
         path = "/reset"
+    elif purpose == "invite":
+        subject = "Te han invitado a un espacio compartido en Presupuesto"
+        message = ("Has recibido una invitación a un espacio compartido. "
+                   "Inicia sesión con esta dirección de correo o verifica una cuenta nueva "
+                   "antes de aceptar. El enlace caduca en siete días.")
+        path = "/invite"
     else:
         raise ValueError("Invalid purpose")
     link = origin.rstrip("/") + path + "#" + urlencode({"token": token})
