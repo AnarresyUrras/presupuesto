@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Invitación · Presupuesto</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f2f3;color:#292c34;font:16px system-ui;min-height:100vh;display:grid;place-items:center;padding:20px}main{background:white;border-radius:20px;padding:24px;width:100%;max-width:440px}button,a{display:block;padding:14px;margin:12px 0;border-radius:10px;font:inherit}button{width:100%;background:#292c34;color:#e5c789;border:0}button:disabled{opacity:.5}a{color:#795b20}p{line-height:1.5}
+</style>
+</head>
+<body><main>
+<h1>Invitación a un espacio</h1>
+<p>Para aceptar, utiliza la cuenta correspondiente al correo que recibió la invitación.</p>
+<p id="status" role="status">Comprobando sesión…</p>
+<button id="accept" disabled>Aceptar invitación</button>
+<a href="/login" target="_blank" rel="noopener noreferrer">Iniciar sesión o registrarme (nueva pestaña)</a>
+<button id="refresh">Comprobar sesión de nuevo</button>
+</main>
+<script>
+const status = document.getElementById('status');
+const accept = document.getElementById('accept');
+const refresh = document.getElementById('refresh');
+const token = new URLSearchParams(location.hash.slice(1)).get('token');
+history.replaceState(null, '', '/invite');
+let csrf = null;
+let completed = false;
+async function checkSession() {
+    accept.disabled = true;
+    if (completed) return;
+    if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+        status.textContent = 'Abre el enlace original de la invitación.';
+        return;
+    }
+    try {
+        const response = await fetch('/session', {cache:'no-store'});
+        if (!response.ok) throw new Error();
+        const session = await response.json();
+        csrf = session.authenticated ? session.csrf : null;
+        accept.disabled = !csrf;
+        status.textContent = csrf ? 'Sesión iniciada. Puedes aceptar la invitación.' :
+            'Inicia sesión en la otra pestaña y vuelve aquí. Después, comprueba la sesión de nuevo.';
+    } catch {
+        status.textContent = 'No se pudo comprobar la sesión. Inténtalo de nuevo.';
+    }
+}
+refresh.addEventListener('click', checkSession);
+accept.addEventListener('click', async () => {
+    accept.disabled = true;
+    refresh.disabled = true;
+    try {
+        const response = await fetch('/api/spaces/accept', {
+            method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+            body:JSON.stringify({token})
+        });
+        if (!response.ok) {
+            status.textContent = 'No se pudo aceptar la invitación. Comprueba tu cuenta y la validez del enlace.';
+            return;
+        }
+        completed = true;
+        status.textContent = 'Invitación aceptada. Ya perteneces al espacio compartido.';
+    } catch {
+        status.textContent = 'Error de conexión. Comprueba la sesión e inténtalo de nuevo.';
+    } finally {
+        refresh.disabled = completed;
+    }
+});
+checkSession();
+</script></body></html>
