@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Presupuesto · Acceso</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f2f3;color:#292c34;font:16px system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}main{width:100%;max-width:400px}header{text-align:center;margin-bottom:24px}img{width:72px;height:72px;border-radius:18px}.card{background:white;border:1px solid #dedfe3;border-radius:20px;padding:24px}label{display:block;font-weight:600;margin:12px 0 8px}input,button{width:100%;min-height:48px;border-radius:10px;font:inherit}input{border:1px solid #92949c;padding:12px}button{border:0;background:#292c34;color:white;font-weight:600;margin-top:16px;cursor:pointer}button:disabled{opacity:.6}a{color:#795b20}p{line-height:1.5}#status{min-height:24px}input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #c6a15a;outline-offset:3px}
+</style>
+</head>
+<body>
+<main>
+<header><img src="/icon-192.png" alt=""><h1>Presupuesto</h1></header>
+<section class="card">
+<h2 id="heading"></h2>
+<p id="description"></p>
+<form id="action">
+<div id="email-fields" hidden><label for="email">Correo electrónico</label><input id="email" type="email" autocomplete="username" maxlength="254"></div>
+<div id="password-fields" hidden><label for="password">Nueva contraseña</label><input id="password" type="password" autocomplete="new-password" minlength="12" maxlength="1024"><label for="confirm">Confirmar contraseña</label><input id="confirm" type="password" autocomplete="new-password" maxlength="1024"></div>
+<button id="submit" type="submit">Continuar</button>
+<p id="status" role="status" aria-live="polite"></p>
+</form>
+<p><a href="/login">Volver a iniciar sesión</a></p>
+</section>
+</main>
+<script>
+const path = location.pathname;
+const token = new URLSearchParams(location.hash.slice(1)).get('token');
+history.replaceState(null, '', path);
+const config = {
+  '/forgot': ['Recuperar contraseña', 'Introduce tu correo para solicitar un enlace de recuperación.', 'Enviar enlace'],
+  '/resend': ['Verificar correo', 'Solicita un nuevo enlace de verificación.', 'Reenviar enlace'],
+  '/verify': ['Verificar correo', 'Confirma que quieres verificar tu dirección de correo.', 'Verificar correo'],
+  '/reset': ['Nueva contraseña', 'Elige una contraseña de al menos 12 caracteres.', 'Guardar contraseña']
+}[path];
+const email = document.getElementById('email');
+const password = document.getElementById('password');
+const confirmPassword = document.getElementById('confirm');
+const submit = document.getElementById('submit');
+const status = document.getElementById('status');
+const needsEmail = path === '/forgot' || path === '/resend';
+document.getElementById('heading').textContent = config[0];
+document.getElementById('description').textContent = config[1];
+submit.textContent = config[2];
+document.getElementById('email-fields').hidden = !needsEmail;
+email.required = needsEmail;
+document.getElementById('password-fields').hidden = path !== '/reset';
+password.required = confirmPassword.required = path === '/reset';
+if (!needsEmail && !token) {
+  submit.disabled = true;
+  status.textContent = 'El enlace no es válido. Solicita uno nuevo.';
+}
+document.getElementById('action').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (path === '/reset' && password.value !== confirmPassword.value) {
+    status.textContent = 'Las contraseñas no coinciden.';
+    return;
+  }
+  submit.disabled = true;
+  let completed = false;
+  try {
+    const body = needsEmail ? {email: email.value} : {token};
+    if (path === '/reset') body.password = password.value;
+    const response = await fetch(path, {method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    if (response.ok) {
+      completed = true;
+      password.value = confirmPassword.value = '';
+      status.textContent = needsEmail ? 'Si la cuenta cumple los requisitos, recibirás un correo.' :
+        path === '/verify' ? 'Correo verificado. Ya puedes iniciar sesión.' : 'Contraseña actualizada. Ya puedes iniciar sesión.';
+    } else {
+      status.textContent = response.status === 429 ? 'Demasiadas solicitudes. Inténtalo más tarde.' : 'No se ha podido completar la solicitud. Comprueba el enlace o los datos.';
+    }
+  } catch {
+    status.textContent = 'Sin conexión. Inténtalo de nuevo.';
+  } finally {
+    submit.disabled = completed;
+  }
+});
+</script>
+</body>
+</html>
