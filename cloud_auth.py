@@ -1,0 +1,87 @@
+"""Private authentication endpoints; financial routes remain disabled."""
+import hmac
+import os
+from http.cookies import SimpleCookie, CookieError
+import sqlite3
+from auth import SESSION_SECONDS
+from users import UserStore
+from cloud_config import cloud_database_path
+
+COOKIE = "__Host-presupuesto"
+
+
+def handle_auth(request, environ, method, path):
+    try:
+        return _handle_auth(request, environ, method, path)
+    except (sqlite3.Error, OSError):
+        return request.out({"error": "Authentication unavailable"}, status=503)
+
+
+def _handle_auth(request, environ, method, path):
+    if environ.get("wsgi.url_scheme") != "https":
+        return request.out({"error": "HTTPS required"}, status=403)
+    try:
+        db_path = cloud_database_path()
+        auth_path = db_path.with_name(db_path.name + ".auth.sqlite")
+        if auth_path.resolve() == db_path.resolve():
+            raise ValueError("Authentication configuration missing")
+        if auth_path.is_symlink():
+            raise ValueError("Invalid authentication database path")
+        store = UserStore(auth_path)
+    except (ValueError, OSError, sqlite3.Error):
+        return request.out({"error": "Authentication unavailable"}, status=503)
+    cookie = SimpleCookie()
+    try:
+        cookie.load(environ.get("HTTP_COOKIE", ""))
+    except CookieError:
+        cookie = SimpleCookie()
+    token = cookie[COOKIE].value if COOKIE in cookie else None
+    session = store.user_session(token)
+    csrf = session[1] if session else None
+    if path == "/session" and method == "GET":
+        return request.out({"authenticated": bool(csrf), "csrf": csrf})
+    if method != "POST":
+        return request.out({"error": "Method not allowed"}, status=405)
+    origin = os.environ.get("PRESUPUESTO_ORIGIN")
+    if not origin or not origin.startswith("https://") or environ.get("HTTP_ORIGIN") != origin:
+        return request.out({"error": "Invalid origin"}, status=403)
+    if environ.get("CONTENT_TYPE", "").split(";")[0].strip() != "application/json":
+        return request.out({"error": "JSON required"}, status=415)
+    try:
+        length = int(environ.get("CONTENT_LENGTH") or "0")
+        if not 0 < length <= 8192:
+            raise ValueError("Invalid length")
+        body = request.body()
+        if not isinstance(body, dict):
+            raise ValueError("Invalid body")
+    except (ValueError, UnicodeError):
+        return request.out({"error": "Invalid request"}, status=400)
+    if path == "/register":
+        if os.environ.get("PRESUPUESTO_REGISTRATION_ENABLED") != "true":
+            return request.out({"error": "Registration unavailable"}, status=403)
+        if not store.reserve_login_attempt():
+            return request.out({"error": "Too many attempts"}, status=429)
+        try:
+            store.register(body.get("email"), body.get("password"))
+        except ValueError:
+            return request.out({"error": "Invalid registration or account unavailable"}, status=400)
+        return request.out({"verification_required": True}, status=201)
+    if path == "/login":
+        if not store.reserve_login_attempt():
+            return request.out({"error": "Too many attempts"}, status=429)
+        user_id = store.authenticate(body.get("email"), body.get("password"))
+        if user_id is None:
+            return request.out({"error": "Invalid credentials"}, status=401)
+        store.revoke_user_session(token)
+        token, csrf = store.create_user_session(user_id)
+        request.out({"authenticated": True, "csrf": csrf})
+        request.response_headers.append(("Set-Cookie", f"{COOKIE}={token}; Path=/; Max-Age={SESSION_SECONDS}; Secure; HttpOnly; SameSite=Strict"))
+    elif path == "/logout":
+        supplied = environ.get("HTTP_X_CSRF_TOKEN", "")
+        if not csrf or not supplied.isascii() or not hmac.compare_digest(csrf, supplied):
+            return request.out({"error": "Invalid session or CSRF token"}, status=403)
+        store.revoke_user_session(token)
+        request.out({"authenticated": False})
+        request.response_headers.append(("Set-Cookie", f"{COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict"))
+    else:
+        request.out({"error": "Method not allowed"}, status=405)
