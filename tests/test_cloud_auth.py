@@ -78,7 +78,7 @@ class CloudAuthTests(unittest.TestCase):
     def test_registration_requires_verification(self, mail):
         with patch.dict("os.environ", {"PRESUPUESTO_REGISTRATION_ENABLED": "true"}):
             body = {"email": "new@example.test", "password": self.password}
-            result = self.request("/register", "POST", body)
+            result = self.request("/register", "POST", {"email": body["email"]})
             self.assertEqual(result["status"], 201)
             self.assertTrue(result["body"]["verification_required"])
             self.assertEqual(self.request("/login", "POST", body)["status"], 401)
@@ -88,7 +88,7 @@ class CloudAuthTests(unittest.TestCase):
     def test_registration_verification_and_login(self, mail):
         with patch.dict("os.environ", {"PRESUPUESTO_REGISTRATION_ENABLED": "true"}):
             body = {"email": "new@example.test", "password": self.password}
-            self.assertEqual(self.request("/register", "POST", body)["status"], 201)
+            self.assertEqual(self.request("/register", "POST", {"email": body["email"]})["status"], 201)
             email, token, purpose = mail.call_args.args
             self.assertEqual((email, purpose), (body["email"], "verify"))
             self.assertEqual(self.request("/verify", "POST", {"token": token, "password": self.password})["status"], 200)
