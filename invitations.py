@@ -6,6 +6,10 @@ from users import normalize_email
 INVITATION_SECONDS = 7 * 86400
 
 
+class InvitationRateLimit(Exception):
+    pass
+
+
 class InvitationStore(SpaceStore):
     def __init__(self, path, *args, **kwargs):
         super().__init__(path, *args, **kwargs)
@@ -29,7 +33,7 @@ class InvitationStore(SpaceStore):
             raise ValueError("Space unavailable")
         return row[0]
 
-    def issue_invitation(self, session_token, space_id, email):
+    def issue_invitation(self, session_token, space_id, email, *, address=None):
         email = normalize_email(email)
         token = new_token()
         with self.connection() as conn:
@@ -42,6 +46,21 @@ class InvitationStore(SpaceStore):
                 (email, owner, space_id)).fetchone():
                 raise ValueError("Invitation unavailable")
             now = int(self.clock())
+            if address is not None:
+                # Reserve quota only after authorization, in the same transaction.
+                conn.execute("""CREATE TABLE IF NOT EXISTS account_attempts (
+                    scope TEXT NOT NULL, attempted INTEGER NOT NULL
+                )""")
+                conn.execute("CREATE INDEX IF NOT EXISTS account_attempts_scope ON account_attempts(scope, attempted)")
+                conn.execute("DELETE FROM account_attempts WHERE attempted <= ?", (now - 300,))
+                keys = [("invite:ip:" + str(address), 30),
+                        ("invite:owner:" + str(owner), 30),
+                        ("invite:recipient:" + str(owner) + ":" + email, 5)]
+                for scope, limit in keys:
+                    if conn.execute("SELECT COUNT(*) FROM account_attempts WHERE scope = ?", (scope,)).fetchone()[0] >= limit:
+                        raise InvitationRateLimit()
+                conn.executemany("INSERT INTO account_attempts VALUES (?, ?)",
+                                 [(scope, now) for scope, _ in keys])
             conn.execute("DELETE FROM space_invitations WHERE expires <= ?", (now,))
             conn.execute("""INSERT INTO space_invitations(digest, space_id, email, expires)
                 VALUES (?, ?, ?, ?) ON CONFLICT(space_id, email)
@@ -63,7 +82,7 @@ class InvitationStore(SpaceStore):
                 (token_digest(invitation_token), int(self.clock()), user_id)).fetchone()
             if row is None:
                 raise ValueError("Invitation unavailable")
-            conn.execute("INSERT OR IGNORE INTO space_members(space_id, user_id) VALUES (?, ?)",
+            conn.execute("INSERT INTO space_members(space_id, user_id) VALUES (?, ?)",
                          (row[0], user_id))
             conn.execute("DELETE FROM space_invitations WHERE digest = ?", (token_digest(invitation_token),))
             return row[0]
