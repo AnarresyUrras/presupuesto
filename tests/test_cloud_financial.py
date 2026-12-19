@@ -1,4 +1,6 @@
 """Financial isolation tests through the opt-in WSGI entry point."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import base64
 import datetime
 import io
@@ -140,3 +142,30 @@ class CloudFinancialTests(unittest.TestCase):
         self.assertEqual(self.request("DELETE", "/api/rec/1", self.personal[0])[0], 200)
         self.assertEqual(self.request("GET", "/api/summary", self.personal[0])[1], [])
         self.assertEqual(self.request("GET", "/api/summary", self.personal[1], 1)[1][0]["t"], 200)
+
+    def test_concurrent_requests_remain_isolated(self):
+        barrier = Barrier(2, timeout=10)
+
+        def write(user):
+            barrier.wait()
+            for index in range(3):
+                body = {"date": "2026-01-01", "kind": "ingreso", "category": "Test",
+                        "concept": "Concurrent", "amount": (user + 1) * 100,
+                        "account": "cash", "dest": ""}
+                status, response = self.request("POST", "/api/tx", self.personal[user], user, body)
+                self.assertEqual(status, 200, response)
+            return self.request("GET", "/api/summary", self.personal[user], user)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(write, (0, 1)))
+        for user, (status, rows) in enumerate(results):
+            self.assertEqual(status, 200)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["t"], (user + 1) * 300)
+
+    def test_revoked_session_cannot_access_financial_data(self):
+        self.assertEqual(self.request("GET", "/api/summary", self.personal[0])[0], 200)
+        self.store.revoke_user_session(self.sessions[0][0])
+        self.assertEqual(self.request("GET", "/api/summary", self.personal[0])[0], 401)
+        self.assertEqual(self.request("POST", "/api/wipe", self.personal[0],
+                                      body={"scope": "all"})[0], 401)
