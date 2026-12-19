@@ -1,4 +1,4 @@
-# Financial spaces (SPACE-01 and SPACE-02)
+# Financial spaces (SPACE-01 through SPACE-03)
 
 A verified account receives one personal space lazily on its first authenticated space request. A partial unique index and an immediate SQLite transaction prevent duplicate personal spaces. Shared spaces have one owner and may have multiple members. Personal spaces cannot have members.
 
@@ -26,10 +26,28 @@ Invitation quota is reserved after authorization in the same transaction as issu
 
 ## Boundaries
 
-Metadata lives in the authentication SQLite database. No financial records are created or accessed. Financial routes remain disabled until isolation is implemented and reviewed. Existing desktop behavior is unchanged.
+Metadata lives in the authentication SQLite database. Financial records are stored separately per space. Cloud financial access is disabled by default. Existing desktop behavior is unchanged.
 
-Ownership and membership govern listing and selection. Active selection is not itself an authorization grant. Future financial requests must explicitly identify and authorize their target space to avoid cross-tab selection races. Financial permissions, space rename/deletion and management UI remain outside this ticket.
+Ownership and membership govern listing and selection. Active selection is not itself an authorization grant. Financial requests must explicitly identify and authorize their target space to avoid cross-tab selection races. Space rename/deletion and management UI remain outside this ticket.
 
 Space creation is not currently quota-limited; assess resource abuse before public registration. Expired session selections remain until session cleanup. The personal space is provisioned on first space access, not at registration.
 
 Tests use synthetic users and temporary databases. Browser authentication tests use a temporary TLS certificate and isolated loopback HTTPS; certificate verification is bypassed only in the test browser context. Mail tests mock provider transport. Actual invitation delivery, public TLS termination and production deployment remain unverified. Deployment and production migration are outside this ticket.
+
+## Financial API (SPACE-03)
+
+Set PRESUPUESTO_FINANCIAL_ENABLED=true only in an isolated test environment until deployment approval. The root financial UI remains disabled. The health endpoint reports the configuration flag, not a database readiness check.
+
+Every allowed financial request requires HTTPS, a verified session cookie, X-Space-ID (positive integer) and X-CSRF-Token, including GET requests because recurring generation can write data. Non-GET requests also require the configured origin. POST and PUT require JSON with a maximum body of 64 KiB, or 8 MiB for imports. Unknown routes are not dispatched. Owners and members have the same financial permissions, including destructive operations within their authorized space.
+
+Financial files are stored under the server-controlled sibling directory <cloud database filename>.spaces, named space-<id>.sqlite. Initialization occurs in a temporary file followed by an integrity check and exclusive hard-link publication. Existing files are never replaced during provisioning. The ContextVar database binding is restored after each operation; the desktop default is unchanged.
+
+An immediate transaction on the authentication database holds membership and session authorization throughout the financial handler. This serializes financial requests and membership changes across spaces and can cause lock contention. It does not provide a distributed transaction across authentication and financial databases.
+
+## Rollout limitations
+
+- Keep the storage directory private and outside the repository. Validate filesystem permissions, hard-link support and multi-process behavior on the hosting platform.
+- Review malformed input, Excel decompression and worksheet limits, recurring date ranges, request timeouts, error handling and storage quotas before enabling public access.
+- Do not reuse space identifiers while their financial files exist; future space deletion must address file lifecycle.
+- Legacy SQLite migration is out of scope. Start with empty spaces and reimport Excel data. Backup and restore are tracked in #31.
+- Local synthetic tests cover cross-space reads, writes, wipes, import replacement, recurring generation, membership/session revocation and concurrent requests in threads. Production deployment, cross-process load and backup recovery are not validated by these tests.
