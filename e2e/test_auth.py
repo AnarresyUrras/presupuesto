@@ -13,7 +13,8 @@ from wsgi import application
 
 
 class AuthBrowserTests(unittest.TestCase):
-    def test_login_and_registration(self):
+    @patch("cloud_auth.send_account_email")
+    def test_login_and_registration(self, mail):
         with tempfile.TemporaryDirectory() as directory:
             db = Path(directory) / "synthetic.sqlite"
             store = UserStore(db.with_name(db.name + ".auth.sqlite"))
