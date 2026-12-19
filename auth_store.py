@@ -20,6 +20,7 @@ class AuthStore:
     def connection(self):
         conn = sqlite3.connect(self.path, timeout=10)
         try:
+            conn.execute('PRAGMA foreign_keys = ON')
             with conn:
                 yield conn
         finally:
