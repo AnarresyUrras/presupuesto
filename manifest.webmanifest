@@ -22,5 +22,21 @@
       "purpose": "any"
     }
   ],
-  "description": "Gestiona tus ingresos, gastos, presupuestos, ahorro e inversiones."
+  "description": "Gestiona tus ingresos, gastos, presupuestos, ahorro e inversiones.",
+  "screenshots": [
+    {
+      "src": "/screenshot-mobile.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Vista móvil de Presupuesto"
+    },
+    {
+      "src": "/screenshot-desktop.png",
+      "sizes": "1280x800",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Vista de escritorio de Presupuesto"
+    }
+  ]
 }
