@@ -143,6 +143,21 @@ def networth(c):
             'unassigned_count': len(rows) - len(txs)}
 
 
+def reservation_shortfalls(c):
+    """Return current uncovered reservations by account."""
+    reserved = dict(c.execute("SELECT account,SUM(amount) FROM goal_allocation GROUP BY account HAVING SUM(amount)>0").fetchall())
+    if not reserved:
+        return {}
+    balances = {name.lower(): values[-1] for name, values in networth(c)['accounts'].items()}
+    return {name: max(0, round(amount - balances.get(name, 0), 2))
+            for name, amount in reserved.items()}
+
+
+def worsens_reservations(c, before):
+    return any(value > before.get(name, 0)
+               for name, value in reservation_shortfalls(c).items())
+
+
 def valid_month(value):
     return isinstance(value, str) and valid_date(value + '-01')
 
@@ -416,14 +431,19 @@ class H(BaseHTTPRequestHandler):
                 or not assigned(b.get('kind'), b.get('account'), b.get('dest'))):
             return self.out({'error': 'Revisa la fecha, importe y cuentas.'}, status=400)
         with db() as c:
+            c.execute('BEGIN IMMEDIATE')
             row = c.execute("SELECT * FROM tx WHERE id=?", (match[1],)).fetchone()
             if row is None:
                 return self.out({'error': 'Movimiento no encontrado.'}, status=404)
             if row['rec_id'] is not None and row['date'][:7] != b['date'][:7]:
                 return self.out({'error': 'Un movimiento recurrente solo puede cambiar de día dentro del mismo mes.'}, status=400)
+            before = reservation_shortfalls(c)
             c.execute("""UPDATE tx SET date=?,kind=?,category=?,concept=?,amount=?,tags=?,account=?,dest=?
                 WHERE id=?""", (b['date'], b['kind'], b['category'].strip(), b['concept'], b['amount'],
                 b['tags'], b['account'].strip(), (b.get('dest') or '').strip() if b['kind']=='ahorro' else '', match[1]))
+            if worsens_reservations(c, before):
+                c.rollback()
+                return self.out({'error': 'Libera primero el dinero reservado para objetivos.'}, status=400)
         self.out({'ok': 1})
 
     def do_POST(self):
@@ -456,9 +476,14 @@ class H(BaseHTTPRequestHandler):
                 b['account'] = b['account'].strip()
                 b['dest'] = (b.get('dest') or '').strip() if b['kind'] == 'ahorro' else ''
             if p == '/api/tx':
+                c.execute('BEGIN IMMEDIATE')
+                before = reservation_shortfalls(c)
                 cg, tg = apply_rules(c, b['concept'], b['category'].strip(), b.get('tags', ''))
                 c.execute("INSERT INTO tx(date,kind,category,concept,amount,tags,account,dest,created) VALUES(?,?,?,?,?,?,?,?,?)",
                           (b['date'], b['kind'], cg, b['concept'], b['amount'], tg, b['account'], b['dest'], now()))
+                if worsens_reservations(c, before):
+                    c.rollback()
+                    return self.out({'error': 'Libera primero el dinero reservado para objetivos.'}, status=400)
             elif p == '/api/assign_accounts':
                 table = b.get('table')
                 ids = b.get('ids')
@@ -600,6 +625,8 @@ class H(BaseHTTPRequestHandler):
         if t in ('tx', 'balance', 'rule', 'goal', 'rec', 'valuation'):
             with db() as c:
                 if t == 'tx':
+                    c.execute('BEGIN IMMEDIATE')
+                    before = reservation_shortfalls(c)
                     row = c.execute('SELECT rec_id,date FROM tx WHERE id=?', (i,)).fetchone()
                     if row and row['rec_id'] is not None:
                         c.execute('INSERT OR IGNORE INTO rec_skip VALUES(?,?)', (row['rec_id'], row['date'][:7]))
@@ -610,6 +637,9 @@ class H(BaseHTTPRequestHandler):
                     c.execute("DELETE FROM tx WHERE rec_id=? AND substr(date,1,7)>=?",
                               (i, datetime.date.today().strftime('%Y-%m')))
                 c.execute(f"DELETE FROM {t} WHERE id=?", (i,))
+                if t == "tx" and worsens_reservations(c, before):
+                    c.rollback()
+                    return self.out({"error": "Libera primero el dinero reservado para objetivos."}, status=400)
         self.out({'ok': 1})
 
 
