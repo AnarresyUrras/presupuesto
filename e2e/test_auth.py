@@ -122,6 +122,35 @@ class AuthBrowserTests(unittest.TestCase):
                                     page.locator("#confirm").fill(password)
                                     page.locator("#submit").click()
                                     expect(page.locator("#status")).to_contain_text(expected)
+                                from invitations import InvitationStore
+                                invitations = InvitationStore(db.with_name(db.name + ".auth.sqlite"))
+                                owner_session, _ = invitations.create_user_session(user)
+                                shared = invitations.create_shared_space_for_session(owner_session, "Household")
+                                invite_token = invitations.issue_invitation(owner_session, shared, "pending@example.test")
+                                context = browser.new_context(viewport={"width": 390, "height": 844})
+                                try:
+                                    invite = context.new_page()
+                                    invite.goto(origin + "/invite#token=" + invite_token)
+                                    expect(invite.locator("#status")).to_contain_text("Inicia sesión")
+                                    expect(invite.locator("#accept")).to_be_disabled()
+                                    self.assertEqual(invite.url, origin + "/invite")
+                                    with invite.expect_popup() as popup:
+                                        invite.get_by_role("link", name="Iniciar sesión o registrarme (nueva pestaña)").click()
+                                    login_page = popup.value
+                                    login_page.locator("#email").fill("pending@example.test")
+                                    login_page.locator("#password").fill(password)
+                                    with login_page.expect_response(lambda response: response.url == origin + "/login" and response.request.method == "POST") as signed_in:
+                                        login_page.locator("#submit").click()
+                                    self.assertEqual(signed_in.value.status, 200)
+                                    login_page.wait_for_url(origin + "/")
+                                    invite.locator("#refresh").click()
+                                    expect(invite.locator("#accept")).to_be_enabled()
+                                    invite.locator("#accept").click()
+                                    expect(invite.locator("#status")).to_contain_text("Invitación aceptada")
+                                    expect(invite.locator("#accept")).to_be_disabled()
+                                    self.assertEqual(invitations.membership_details(owner_session, shared)["members"][0]["email"], "pending@example.test")
+                                finally:
+                                    context.close()
                                 self.assertFalse(db.exists())
                             finally:
                                 browser.close()
