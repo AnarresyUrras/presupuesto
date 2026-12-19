@@ -56,13 +56,29 @@ class UserStore(AuthStore):
             return row[0]
         return None
 
-    def create_user_session(self, user_id):
+    def login_session(self, email, password):
+        try:
+            email = normalize_email(email)
+        except ValueError:
+            return None
+        with self.connection() as conn:
+            row = conn.execute("SELECT id, password_hash, verified FROM users WHERE email = ?", (email,)).fetchone()
+        valid = verify_password(password, row[1] if row else DUMMY_HASH)
+        if not row or not valid or not row[2]:
+            return None
+        return self.create_user_session(row[0], expected_hash=row[1])
+
+    def create_user_session(self, user_id, expected_hash=None):
         token, csrf = new_token(), new_token()
         now = int(self.clock())
         with self.connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             if not conn.execute("SELECT 1 FROM users WHERE id = ? AND verified = 1", (user_id,)).fetchone():
                 raise ValueError("Account unavailable")
+            if expected_hash is not None and not conn.execute(
+                "SELECT 1 FROM users WHERE id = ? AND password_hash = ?", (user_id, expected_hash)
+            ).fetchone():
+                return None
             conn.execute("DELETE FROM user_sessions WHERE expires <= ?", (now,))
             conn.execute("INSERT INTO user_sessions VALUES (?, ?, ?, ?)",
                          (token_digest(token), user_id, csrf, now + SESSION_SECONDS))
