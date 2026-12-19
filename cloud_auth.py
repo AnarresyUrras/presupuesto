@@ -101,11 +101,11 @@ def _handle_auth(request, environ, method, path):
     if path == "/login":
         if not store.reserve_login_attempt():
             return request.out({"error": "Too many attempts"}, status=429)
-        user_id = store.authenticate(body.get("email"), body.get("password"))
-        if user_id is None:
+        credentials = store.login_session(body.get("email"), body.get("password"))
+        if credentials is None:
             return request.out({"error": "Invalid credentials"}, status=401)
         store.revoke_user_session(token)
-        token, csrf = store.create_user_session(user_id)
+        token, csrf = credentials
         request.out({"authenticated": True, "csrf": csrf})
         request.response_headers.append(("Set-Cookie", f"{COOKIE}={token}; Path=/; Max-Age={SESSION_SECONDS}; Secure; HttpOnly; SameSite=Strict"))
     elif path == "/logout":
