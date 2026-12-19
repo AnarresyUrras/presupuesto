@@ -1,0 +1,111 @@
+"""Mobile browser regression tests using a disposable SQLite database."""
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from http.server import ThreadingHTTPServer
+
+from playwright.sync_api import sync_playwright, expect
+import app
+
+
+class MobileE2E(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        database = Path(temp.name) / "synthetic.db"
+        db_patch = patch.object(app, "DB", str(database))
+        db_patch.start()
+        self.addCleanup(db_patch.stop)
+        app.init()
+        server = ThreadingHTTPServer(("127.0.0.1", 0), app.H)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        self.url = f"http://127.0.0.1:{server.server_port}"
+        self.pw = sync_playwright().start()
+        self.addCleanup(self.pw.stop)
+        self.browser = self.pw.chromium.launch()
+        self.addCleanup(self.browser.close)
+
+    def page(self, width):
+        context = self.browser.new_context(
+            viewport={"width": width, "height": 844},
+            is_mobile=True, has_touch=True, device_scale_factor=1,
+        )
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(self.url)
+        return page
+
+    def assert_no_overflow(self, page):
+        self.assertTrue(page.evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth"
+        ))
+
+    def test_mobile_navigation_and_closed_forms(self):
+        for width in (360, 390, 430):
+            with self.subTest(width=width):
+                page = self.page(width)
+                for name, section in (
+                    ("Inicio", "d"), ("Movimientos", "m"),
+                    ("Presupuesto", "b"), ("Patrimonio", "p"), ("Más", "i"),
+                ):
+                    page.get_by_role("navigation").get_by_role(
+                        "button", name=name, exact=True
+                    ).click()
+                    expect(page.locator("#" + section)).to_be_visible()
+                    expect(page.locator("nav button[aria-current=page]")).to_have_text(name)
+                    self.assert_no_overflow(page)
+                    self.assertEqual(page.locator("details.entry-disclosure[open]").count(), 0)
+                page.get_by_role("button", name="Objetivos", exact=True).click()
+                expect(page.locator("#o")).to_be_visible()
+                page.get_by_role("button", name="← Más", exact=True).click()
+                expect(page.locator("#i")).to_be_visible()
+                page.close()
+
+    def test_movements_and_net_worth_persist(self):
+        page = self.page(390)
+        page.get_by_role("button", name="Movimientos", exact=True).click()
+        expect(page.locator("#movementForm")).not_to_be_visible()
+        expect(page.locator("#tb")).to_contain_text("Sin movimientos")
+        for kind, concept, amount, account, dest in (
+            ("ingreso", "Synthetic salary", "2500", "Test bank", ""),
+            ("gasto", "Synthetic groceries", "50", "Test bank", ""),
+            ("ahorro", "Synthetic transfer", "500", "Test bank", "Test investment"),
+        ):
+            page.get_by_role("button", name="Nuevo movimiento").click()
+            expect(page.locator("#movementForm")).to_be_visible()
+            page.locator("#fk").select_option(kind)
+            page.locator("#fn").fill(concept)
+            page.locator("#fc").fill("Test category")
+            page.locator("#fx").fill(account)
+            if dest:
+                page.locator("#fy").fill(dest)
+            page.locator("#fa").fill(amount)
+            page.get_by_role("button", name="Guardar movimiento").click()
+            expect(page.locator("#movementForm")).not_to_be_visible()
+            expect(page.locator("#tb")).to_contain_text(concept)
+        expect(page.locator("#tb table")).to_have_count(0)
+        expect(page.locator("#tb .movement-item")).to_have_count(3)
+        expect(page.locator("#tb")).to_contain_text("Test bank → Test investment")
+        page.locator("#movementSearch").fill("groceries")
+        expect(page.locator("#tb .movement-item")).to_have_count(1)
+        page.locator("#movementSearch").fill("")
+        page.locator("#movementKind").select_option("ingreso")
+        expect(page.locator("#tb .movement-item")).to_have_count(1)
+        page.locator("#movementKind").select_option("")
+        self.assert_no_overflow(page)
+        page.reload()
+        page.get_by_role("button", name="Movimientos", exact=True).click()
+        expect(page.locator("#tb .movement-item")).to_have_count(3)
+        page.get_by_role("button", name="Patrimonio", exact=True).click()
+        expect(page.locator("#pk")).to_contain_text("2.450,00")
+        self.assert_no_overflow(page)
+
+
+if __name__ == "__main__":
+    unittest.main()

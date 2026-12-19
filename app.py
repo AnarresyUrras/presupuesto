@@ -263,7 +263,8 @@ class H(BaseHTTPRequestHandler):
             if u.path.startswith('/api/'):
                 generate(c)
             if u.path == '/':
-                return self.out(open(os.path.join(BASE, 'index.html'), 'rb').read(), 'text/html; charset=utf-8')
+                with open(os.path.join(BASE, 'index.html'), 'rb') as html:
+                    return self.out(html.read(), 'text/html; charset=utf-8')
             if u.path == '/api/summary':
                 r = c.execute("SELECT substr(date,1,4) y, substr(date,6,2) m, kind, category, SUM(amount) t "
                               "FROM tx GROUP BY 1,2,3,4").fetchall()
