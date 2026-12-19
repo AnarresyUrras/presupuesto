@@ -223,7 +223,35 @@ table{font-size:14px}
 </main>
 
 <script>
-const $=s=>document.querySelector(s),api=(p,o)=>fetch('/api/'+p,o).then(r=>r.json());
+const $=s=>document.querySelector(s);
+const cloudMode=document.documentElement.dataset.cloud==='true';
+let cloudContext=null;
+async function api(p,o){
+ if(!cloudMode)return fetch('/api/'+p,o).then(r=>r.json());
+ if(!cloudContext)throw Error('Sesión no inicializada');
+ const headers=new Headers(o?.headers);
+ headers.set('X-Space-ID',String(cloudContext.space));
+ headers.set('X-CSRF-Token',cloudContext.csrf);
+ const response=await fetch('/api/'+p,{...o,headers,cache:'no-store',credentials:'same-origin'});
+ if(response.status===401){location.replace('/login');throw Error('Sesión caducada');}
+ const result=await response.json();
+ if(!response.ok&&(!o?.method||o.method==='GET'))throw Error(result.error||'Acceso no disponible');
+ return result;
+}
+async function initializeFinancialUi(){
+ if(cloudMode){
+  const sessionResponse=await fetch('/session',{cache:'no-store',credentials:'same-origin'});
+  if(!sessionResponse.ok)throw Error('No se pudo comprobar la sesión');
+  const session=await sessionResponse.json();
+  if(!session.authenticated){location.replace('/login');return;}
+  const response=await fetch('/api/spaces',{cache:'no-store',credentials:'same-origin'});
+  if(!response.ok)throw Error('No se pudieron cargar los espacios');
+  const snapshot=await response.json();
+  if(!Array.isArray(snapshot.spaces)||!snapshot.spaces.some(s=>s.id===snapshot.active_space_id))throw Error('Espacio no disponible');
+  cloudContext=Object.freeze({space:snapshot.active_space_id,csrf:session.csrf});
+ }
+ movementAccounts();tab('d');
+}
 const J=(m,b)=>({method:m,headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 const eur=n=>n.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -404,5 +432,5 @@ async function recs(){recurringAccounts();accsel();const R=await api('rec');
   +(R.length?`<p class="mu">Al mes: ingresos ${eur(t('ingreso'))} · gastos ${eur(t('gasto'))} · ahorro ${eur(t('ahorro'))}</p>`:'');}
 async function addRec(){const b={kind:$('#rk').value,category:$('#rg').value.trim()||'Sin categoría',concept:$('#rn').value.trim(),amount:parseFloat($('#ra').value.replace(',','.')),day:parseInt($('#rd').value)||1,account:$('#rx').value.trim(),dest:$('#rk').value==='ahorro'?$('#ry').value.trim():'',start:$('#rs').value};
  const error=accountError(b);if(error){$('#recerror').textContent=error;return;}if(!b.concept||!(b.amount>0))return;const result=await Q('rec',b);if(result?.error){$('#recerror').textContent=result.error;return;}$('#recerror').textContent='';$('#rn').value=$('#ra').value=$('#ry').value='';$('#rk').closest('details').open=false;recs();}
-movementAccounts();tab('d');
+initializeFinancialUi().catch(error=>{document.body.replaceChildren();const message=document.createElement('p');message.textContent=error.message;document.body.append(message);});
 </script><script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Service worker registration failed', error)); }</script></body></html>
