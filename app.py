@@ -359,6 +359,7 @@ class H(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type', ct)
         self.send_header('Content-Length', str(len(b)))
+        self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(b)
 
@@ -368,6 +369,16 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
+        static = {
+            '/manifest.webmanifest': ('manifest.webmanifest', 'application/manifest+json'),
+            '/icon.svg': ('icon.svg', 'image/svg+xml'),
+            '/offline.html': ('offline.html', 'text/html; charset=utf-8'),
+            '/sw.js': ('sw.js', 'application/javascript'),
+        }
+        if u.path in static:
+            filename, content_type = static[u.path]
+            with open(os.path.join(BASE, filename), 'rb') as resource:
+                return self.out(resource.read(), content_type)
         with db() as c:
             if u.path.startswith('/api/'):
                 generate(c)
