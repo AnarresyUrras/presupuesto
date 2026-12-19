@@ -2,7 +2,7 @@
 import hmac
 import os
 from http.cookies import SimpleCookie, CookieError
-from pathlib import Path
+import sqlite3
 from auth import verify_password, SESSION_SECONDS
 from auth_store import AuthStore
 from cloud_config import cloud_database_path
@@ -22,7 +22,7 @@ def handle_auth(request, environ, method, path):
         if auth_path.is_symlink():
             raise ValueError("Invalid authentication database path")
         store = AuthStore(auth_path)
-    except (ValueError, OSError):
+    except (ValueError, OSError, sqlite3.Error):
         return request.out({"error": "Authentication unavailable"}, status=503)
     cookie = SimpleCookie()
     try:
