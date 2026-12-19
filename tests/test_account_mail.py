@@ -9,7 +9,7 @@ class AccountMailTests(unittest.TestCase):
     def setUp(self):
         settings = patch.dict("os.environ", {
             "PRESUPUESTO_MAIL_API_KEY": "synthetic-key",
-            "PRESUPUESTO_MAIL_FROM": "Presupuesto <test@example.test>",
+            "PRESUPUESTO_MAIL_FROM": "test@example.test",
             "PRESUPUESTO_ORIGIN": "https://example.test",
         })
         settings.start()
@@ -17,15 +17,17 @@ class AccountMailTests(unittest.TestCase):
 
     @patch("account_mail.urlopen")
     def test_verification_and_reset_links(self, send):
-        send.return_value.__enter__.return_value.status = 200
+        send.return_value.__enter__.return_value.status = 201
         for purpose in ("verify", "reset"):
             send_account_email("alice@example.test", "synthetic-token", purpose)
             request = send.call_args.args[0]
-            self.assertEqual(request.full_url, "https://api.resend.com/emails")
-            self.assertEqual(request.get_header("Authorization"), "Bearer synthetic-key")
+            self.assertEqual(request.full_url, "https://api.brevo.com/v3/smtp/email")
+            self.assertEqual(request.get_header("Api-key"), "synthetic-key")
             payload = json.loads(request.data)
-            self.assertEqual(payload["to"], ["alice@example.test"])
-            self.assertIn("https://example.test/" + purpose + "#token=synthetic-token", payload["text"])
+            self.assertEqual(payload["to"], [{"email": "alice@example.test"}])
+            self.assertEqual(payload["sender"], {"name": "Presupuesto", "email": "test@example.test"})
+            self.assertIsNone(request.get_header("Authorization"))
+            self.assertIn("https://example.test/" + purpose + "#token=synthetic-token", payload["textContent"])
 
     @patch("account_mail.urlopen")
     def test_missing_configuration_fails_closed(self, send):
