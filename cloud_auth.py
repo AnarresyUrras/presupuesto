@@ -7,6 +7,7 @@ from auth import SESSION_SECONDS, new_token
 from users import normalize_email
 from account_tokens import AccountTokenStore
 from spaces import SpaceStore
+from invitations import InvitationStore
 from account_mail import send_account_email
 from cloud_config import cloud_database_path
 
@@ -80,6 +81,34 @@ def _handle_auth(request, environ, method, path):
             return request.out({"active_space_id": body["space_id"]})
         except ValueError:
             return request.out({"error": "Invalid space request"}, status=400)
+    if path in ("/api/spaces/invite", "/api/spaces/accept", "/api/spaces/revoke", "/api/spaces/remove-member", "/api/spaces/leave"):
+        supplied = environ.get("HTTP_X_CSRF_TOKEN", "")
+        if not csrf or not supplied.isascii() or not hmac.compare_digest(csrf, supplied):
+            return request.out({"error": "Invalid session or CSRF token"}, status=403)
+        invitations = InvitationStore(auth_path)
+        space_id = body.get("space_id")
+        try:
+            if path == "/api/spaces/invite":
+                email = normalize_email(body.get("email"))
+                if not store.reserve_account_attempt(path, environ.get("REMOTE_ADDR") or "unknown", email):
+                    return request.out({"error": "Too many attempts"}, status=429)
+                invitation = invitations.issue_invitation(token, space_id, email)
+                try:
+                    send_account_email(email, invitation, "invite")
+                except (ValueError, RuntimeError):
+                    return request.out({"error": "Invitation delivery unavailable"}, status=503)
+                return request.out({"accepted": True}, status=202)
+            if path == "/api/spaces/accept":
+                return request.out({"id": invitations.accept_invitation(token, body.get("token"))})
+            if path == "/api/spaces/revoke":
+                invitations.revoke_invitation(token, space_id, body.get("email"))
+            elif path == "/api/spaces/remove-member":
+                invitations.remove_member(token, space_id, body.get("member_id"))
+            elif path == "/api/spaces/leave":
+                invitations.leave_space(token, space_id)
+            return request.out({"completed": True})
+        except ValueError:
+            return request.out({"error": "Invalid membership request"}, status=400)
     try:
         rate_email = normalize_email(body.get("email"))
     except ValueError:
