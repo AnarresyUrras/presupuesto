@@ -53,7 +53,7 @@ def application(environ, start_response):
             request.out({"error": "HTTPS required"}, status=403)
         else:
             request.out((Path(BASE) / "login.html").read_bytes(), "text/html; charset=utf-8")
-    elif path in ("/login", "/logout", "/session", "/register", "/forgot", "/resend", "/verify", "/reset"):
+    elif path in ("/login", "/logout", "/session", "/register", "/forgot", "/resend", "/verify", "/reset", "/api/spaces", "/api/spaces/active"):
         handle_auth(request, environ, method, path)
     else:
         request.out({"error": "Cloud access is disabled pending authentication."}, status=503)
