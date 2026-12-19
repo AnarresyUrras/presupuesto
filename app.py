@@ -372,13 +372,18 @@ class H(BaseHTTPRequestHandler):
         static = {
             '/manifest.webmanifest': ('manifest.webmanifest', 'application/manifest+json'),
             '/icon.svg': ('icon.svg', 'image/svg+xml'),
+            '/icon-192.png': ('icon-192.png', 'image/png'),
+            '/icon-512.png': ('icon-512.png', 'image/png'),
             '/offline.html': ('offline.html', 'text/html; charset=utf-8'),
             '/sw.js': ('sw.js', 'application/javascript'),
         }
         if u.path in static:
             filename, content_type = static[u.path]
-            with open(os.path.join(BASE, filename), 'rb') as resource:
-                return self.out(resource.read(), content_type)
+            try:
+                with open(os.path.join(BASE, filename), 'rb') as resource:
+                    return self.out(resource.read(), content_type)
+            except FileNotFoundError:
+                return self.out({'error': 'Resource not found'}, status=404)
         with db() as c:
             if u.path.startswith('/api/'):
                 generate(c)
