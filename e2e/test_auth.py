@@ -1,0 +1,76 @@
+"""Browser authentication checks using synthetic data and loopback only."""
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from wsgiref.simple_server import make_server
+
+from playwright.sync_api import sync_playwright, expect
+from users import UserStore
+from wsgi import application
+
+
+class AuthBrowserTests(unittest.TestCase):
+    def test_login_and_registration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "synthetic.sqlite"
+            store = UserStore(db.with_name(db.name + ".auth.sqlite"))
+            password = "synthetic-test-password"
+            user = store.register("alice@example.test", password)
+            with store.connection() as conn:
+                conn.execute("UPDATE users SET verified = 1 WHERE id = ?", (user,))
+
+            def loopback_app(environ, start_response):
+                # Simulate trusted TLS termination in this isolated test only.
+                environ["wsgi.url_scheme"] = "https"
+                return application(environ, start_response)
+
+            with make_server("127.0.0.1", 0, loopback_app) as server:
+                origin = f"http://127.0.0.1:{server.server_port}"
+                # The application requires an HTTPS configured origin. Rewrite
+                # only the actual loopback origin in this test adapter.
+                def test_app(environ, start_response):
+                    if environ.get("HTTP_ORIGIN") == origin:
+                        environ["HTTP_ORIGIN"] = "https://example.test"
+                    return loopback_app(environ, start_response)
+                server.set_app(test_app)
+                with patch.dict(os.environ, {
+                    "PRESUPUESTO_CLOUD_DB": str(db),
+                    "PRESUPUESTO_ORIGIN": "https://example.test",
+                    "PRESUPUESTO_REGISTRATION_ENABLED": "true",
+                }):
+                    thread = threading.Thread(target=server.serve_forever, daemon=True)
+                    thread.start()
+                    try:
+                        with sync_playwright() as playwright:
+                            browser = playwright.chromium.launch()
+                            try:
+                                page = browser.new_page(viewport={"width": 390, "height": 844})
+                                page.goto(origin + "/login")
+                                page.get_by_role("button", name="Crear cuenta", exact=True).click()
+                                page.locator("#email").fill("new@example.test")
+                                page.locator("#password").fill(password)
+                                page.locator("#confirm").fill("different-password")
+                                page.locator("#submit").click()
+                                expect(page.locator("#status")).to_have_text("Las contraseñas no coinciden.")
+                                page.locator("#confirm").fill(password)
+                                page.locator("#submit").click()
+                                expect(page.locator("#status")).to_contain_text("Cuenta creada")
+                                page.locator("#switch").click()
+                                page.locator("#email").fill("alice@example.test")
+                                page.locator("#password").fill("wrong-password")
+                                page.locator("#submit").click()
+                                expect(page.locator("#status")).to_contain_text("incorrectos")
+                                page.locator("#password").fill(password)
+                                with page.expect_response(lambda response: response.url == origin + "/login" and response.request.method == "POST") as login:
+                                    page.locator("#submit").click()
+                                self.assertEqual(login.value.status, 200)
+                                page.wait_for_url(origin + "/")
+                                self.assertFalse(db.exists())
+                            finally:
+                                browser.close()
+                    finally:
+                        server.shutdown()
+                        thread.join()
