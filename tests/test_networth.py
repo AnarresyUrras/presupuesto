@@ -80,3 +80,11 @@ class NetWorthTests(unittest.TestCase):
                       "VALUES('gasto','Test','Synthetic',50,1,'','','2024-01')")
             app.generate(c)
             self.assertEqual(c.execute('SELECT COUNT(*) FROM tx').fetchone()[0], 0)
+
+    def test_imported_snapshot_covers_entire_day(self):
+        with app.db() as c:
+            self.tx(c, 'ingreso', 2500, 'Checking')
+            c.execute("INSERT INTO balance(date,account,amount,source) VALUES(?,?,?,'import')",
+                      ('2024-01-01', 'Checking', 2450))
+            self.tx(c, 'gasto', 50, 'Checking', date='2024-01-02')
+            self.assertEqual(self.latest(c), {'Checking': 2400})
