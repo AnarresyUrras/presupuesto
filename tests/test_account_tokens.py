@@ -1,0 +1,39 @@
+import tempfile
+import unittest
+from pathlib import Path
+from account_tokens import AccountTokenStore
+
+
+class AccountTokenTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.now = 100000
+        self.store = AccountTokenStore(Path(directory.name) / "auth.sqlite", clock=lambda: self.now)
+        self.password = "synthetic-old-password"
+        self.user = self.store.register("alice@example.test", self.password)
+
+    def test_verification_is_single_use_and_purpose_bound(self):
+        token = self.store.issue(self.user, "verify")
+        self.assertFalse(self.store.consume(token, "reset", "synthetic-new-password"))
+        self.assertTrue(self.store.consume(token, "verify"))
+        self.assertFalse(self.store.consume(token, "verify"))
+        self.assertEqual(self.store.authenticate("alice@example.test", self.password), self.user)
+
+    def test_replacement_and_expiration(self):
+        old = self.store.issue(self.user, "verify")
+        new = self.store.issue(self.user, "verify")
+        self.assertFalse(self.store.consume(old, "verify"))
+        self.now += 86400
+        self.assertFalse(self.store.consume(new, "verify"))
+
+    def test_reset_revokes_sessions_and_changes_password(self):
+        self.store.consume(self.store.issue(self.user, "verify"), "verify")
+        session, _ = self.store.create_user_session(self.user)
+        token = self.store.issue(self.user, "reset")
+        new_password = "synthetic-new-password"
+        self.assertTrue(self.store.consume(token, "reset", new_password))
+        self.assertFalse(self.store.consume(token, "reset", new_password))
+        self.assertIsNone(self.store.user_session(session))
+        self.assertIsNone(self.store.authenticate("alice@example.test", self.password))
+        self.assertEqual(self.store.authenticate("alice@example.test", new_password), self.user)
