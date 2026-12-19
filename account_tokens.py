@@ -54,3 +54,22 @@ class AccountTokenStore(UserStore):
                 conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
             conn.execute("DELETE FROM account_tokens WHERE user_id = ? AND purpose = ?", (user_id, purpose))
             return True
+
+    def reserve_account_attempt(self, operation, address, email=None):
+        """Apply independent client and account limits in one transaction."""
+        now = int(self.clock())
+        keys = [(operation + ":ip:" + str(address), 30)]
+        if email is not None:
+            keys.append((operation + ":email:" + email, 5))
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("""CREATE TABLE IF NOT EXISTS account_attempts (
+                scope TEXT NOT NULL, attempted INTEGER NOT NULL
+            )""")
+            conn.execute("CREATE INDEX IF NOT EXISTS account_attempts_scope ON account_attempts(scope, attempted)")
+            conn.execute("DELETE FROM account_attempts WHERE attempted <= ?", (now - 300,))
+            for scope, limit in keys:
+                if conn.execute("SELECT COUNT(*) FROM account_attempts WHERE scope = ?", (scope,)).fetchone()[0] >= limit:
+                    return False
+            conn.executemany("INSERT INTO account_attempts VALUES (?, ?)", [(scope, now) for scope, _ in keys])
+        return True
