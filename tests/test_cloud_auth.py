@@ -82,7 +82,10 @@ class CloudAuthTests(unittest.TestCase):
             self.assertEqual(result["status"], 201)
             self.assertTrue(result["body"]["verification_required"])
             self.assertEqual(self.request("/login", "POST", body)["status"], 401)
-            self.assertEqual(self.request("/register", "POST", body)["status"], 400)
+            duplicate = self.request("/register", "POST", body)
+            self.assertEqual(duplicate["status"], result["status"])
+            self.assertEqual(duplicate["body"], result["body"])
+            self.assertEqual(mail.call_count, 1)
 
     @patch("cloud_auth.send_account_email")
     def test_registration_verification_and_login(self, mail):
@@ -129,3 +132,12 @@ class CloudAuthTests(unittest.TestCase):
             self.assertNotEqual(old, new)
             self.assertEqual(self.request("/verify", "POST", {"token": old, "password": self.password})["status"], 400)
             self.assertEqual(self.request("/verify", "POST", {"token": new, "password": self.password})["status"], 200)
+
+    @patch("cloud_auth.send_account_email", side_effect=RuntimeError("Synthetic delivery failure"))
+    def test_registration_delivery_failure_is_neutral(self, mail):
+        with patch.dict("os.environ", {"PRESUPUESTO_REGISTRATION_ENABLED": "true"}):
+            result = self.request("/register", "POST", {"email": "new@example.test"})
+            self.assertEqual(result["status"], 201)
+            self.assertEqual(result["body"], {"verification_required": True})
+            self.assertEqual(self.request("/resend", "POST", {"email": "new@example.test"})["status"], 200)
+            self.assertEqual(mail.call_count, 2)
