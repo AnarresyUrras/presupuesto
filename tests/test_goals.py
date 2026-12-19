@@ -34,25 +34,28 @@ class SavingsGoalTests(unittest.TestCase):
         with urlopen(req, timeout=5) as response:
             return json.load(response)
 
-    def test_manual_and_linked_goals(self):
+    def test_shared_account_reservations(self):
         today = datetime.date.today().isoformat()
         self.request("balance", "POST", {"date": today, "account": "Synthetic", "amount": 500})
         before = self.request("networth")
-        self.request("goal", "POST", {"name": "Manual", "target": 200, "deadline": ""})
-        goal, = self.request("goal")
-        self.request("goal_add", "POST", {"id": goal["id"], "amount": 100})
-        self.request("goal_add", "POST", {"id": goal["id"], "amount": -25})
-        self.assertEqual(self.request("goal")[0]["saved"], 75)
+        for name in ("First", "Second"):
+            self.request("goal", "POST", {"name": name, "target": 1000, "account": "Synthetic"})
+        first, second = self.request("goal")
+        def allocate(goal, amount):
+            return self.request("goal_add", "POST", {"id": goal["id"], "amount": amount,
+                                "account": "Synthetic", "date": today})
+        allocate(first, 300)
+        allocate(second, 200)
         with self.assertRaises(HTTPError):
-            self.request("goal_add", "POST", {"id": goal["id"], "amount": -100})
-        self.request("goal", "POST", {"name": "Linked", "target": 1000, "account": "Synthetic"})
-        linked = self.request("goal")[1]
-        self.assertEqual(linked["saved"], 500)
+            allocate(second, 1)
+        allocate(first, -50)
+        allocate(second, 50)
         with self.assertRaises(HTTPError):
-            self.request("goal", "POST", {"name": "Duplicate", "target": 1000, "account": "SYNTHETIC"})
-        with self.assertRaises(HTTPError):
-            self.request("goal_add", "POST", {"id": linked["id"], "amount": 10})
+            allocate(first, -251)
+        self.assertEqual([g["saved"] for g in self.request("goal")], [250, 250])
         self.assertEqual(self.request("networth"), before)
         app.init()
-        self.assertEqual(self.request("goal")[0]["saved"], 75)
-        self.assertEqual(self.request("goal")[1]["saved"], 500)
+        self.assertEqual(len(self.request("goal_allocation")), 4)
+        self.request("goal/" + str(first["id"]), "DELETE")
+        allocate(second, 250)
+        self.assertEqual(self.request("goal")[0]["saved"], 500)
