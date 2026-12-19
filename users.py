@@ -14,6 +14,9 @@ def normalize_email(email):
     return email
 
 
+DUMMY_HASH = hash_password(new_token())
+
+
 class UserStore(AuthStore):
     def __init__(self, path, *args, **kwargs):
         super().__init__(path, *args, **kwargs)
@@ -48,7 +51,8 @@ class UserStore(AuthStore):
         with self.connection() as conn:
             row = conn.execute("SELECT id, password_hash, verified FROM users WHERE email = ?",
                                (email,)).fetchone()
-        if row and verify_password(password, row[1]) and row[2]:
+        valid = verify_password(password, row[1] if row else DUMMY_HASH)
+        if row and valid and row[2]:
             return row[0]
         return None
 
