@@ -49,6 +49,16 @@ def handle_auth(request, environ, method, path):
             raise ValueError("Invalid body")
     except (ValueError, UnicodeError):
         return request.out({"error": "Invalid request"}, status=400)
+    if path == "/register":
+        if os.environ.get("PRESUPUESTO_REGISTRATION_ENABLED") != "true":
+            return request.out({"error": "Registration unavailable"}, status=403)
+        if not store.reserve_login_attempt():
+            return request.out({"error": "Too many attempts"}, status=429)
+        try:
+            store.register(body.get("email"), body.get("password"))
+        except ValueError:
+            return request.out({"error": "Invalid registration or account unavailable"}, status=400)
+        return request.out({"verification_required": True}, status=201)
     if path == "/login":
         if not store.reserve_login_attempt():
             return request.out({"error": "Too many attempts"}, status=429)
