@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from wsgiref.util import setup_testing_defaults
-from auth import hash_password
+from users import UserStore
 from wsgi import application
 
 
@@ -18,11 +18,15 @@ class CloudAuthTests(unittest.TestCase):
         self.origin = "https://example.test"
         settings = patch.dict("os.environ", {
             "PRESUPUESTO_CLOUD_DB": str(self.db),
-            "PRESUPUESTO_PASSWORD_HASH": hash_password(self.password),
             "PRESUPUESTO_ORIGIN": self.origin,
         })
         settings.start()
         self.addCleanup(settings.stop)
+        self.email = 'alice@example.test'
+        store = UserStore(self.db.with_name(self.db.name + '.auth.sqlite'))
+        user = store.register(self.email, self.password)
+        with store.connection() as conn:
+            conn.execute('UPDATE users SET verified = 1 WHERE id = ?', (user,))
 
     def request(self, path, method="GET", body=None, cookie="", csrf="", origin=None, scheme="https"):
         data = json.dumps(body).encode() if body is not None else b""
@@ -40,7 +44,7 @@ class CloudAuthTests(unittest.TestCase):
         return result
 
     def test_login_session_and_logout(self):
-        login = self.request("/login", "POST", {"password": self.password})
+        login = self.request("/login", "POST", {"email": self.email, "password": self.password})
         self.assertEqual(login["status"], 200)
         header = login["headers"]["Set-Cookie"]
         for flag in ("Secure", "HttpOnly", "SameSite=Strict", "Path=/"):
@@ -54,13 +58,13 @@ class CloudAuthTests(unittest.TestCase):
         self.assertFalse(self.db.exists())
 
     def test_reject_insecure_and_cross_origin_login(self):
-        body = {"password": self.password}
+        body = {"email": self.email, "password": self.password}
         self.assertEqual(self.request("/login", "POST", body, scheme="http")["status"], 403)
         self.assertEqual(self.request("/login", "POST", body, origin="https://other.test")["status"], 403)
-        self.assertEqual(self.request("/login", "POST", {"password": "wrong"})["status"], 401)
+        self.assertEqual(self.request("/login", "POST", {"email": self.email, "password": "wrong"})["status"], 401)
 
     def test_financial_routes_still_blocked_after_login(self):
-        login = self.request("/login", "POST", {"password": self.password})
+        login = self.request("/login", "POST", {"email": self.email, "password": self.password})
         cookie = login["headers"]["Set-Cookie"].split(";")[0]
         self.assertEqual(self.request("/api/summary", cookie=cookie)["status"], 503)
         self.assertFalse(self.db.exists())
