@@ -82,11 +82,34 @@ table{font-size:14px}
 .entry-disclosure .row>input:not([hidden]),.entry-disclosure .row>select{flex:1 1 100%;width:100%}
 .entry-disclosure .row>button{flex:1 1 auto}
 @media(min-width:700px){.g{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dashboard-hero{background:#163e35;color:white;border-radius:20px;padding:20px;display:grid;gap:6px;margin-bottom:12px}
+.dashboard-hero small,.dashboard-hero span{color:#d5e8df;font-size:13px}
+.dashboard-hero strong{font-size:clamp(28px,8vw,40px);line-height:1.2;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.dashboard-hero button{border:0;background:transparent;color:white;text-align:left;font:inherit;min-height:44px;padding:0;cursor:pointer}
+.dashboard-spark{width:100%;height:60px}
+.dashboard-kpis b{font-size:clamp(18px,5vw,25px);overflow-wrap:anywhere}
+.dashboard-block{margin-top:12px}
+.dashboard-block h2{font-size:18px;margin:0}
+.dashboard-pair{display:flex;justify-content:space-between;gap:12px}
+.dashboard-pair>div{min-width:0}
+.dashboard-pair strong,.dashboard-value{display:block;font-size:22px;overflow-wrap:anywhere}
+.dashboard-pair small{font-size:12px}
+.dashboard-link{background:none;border:0;color:var(--in);font:inherit;font-weight:600;min-height:44px;cursor:pointer}
+.dashboard-quick{width:100%;margin-top:12px}
+#dashboardBudget .bar{margin:10px 0}
 </style></head><body>
 <nav aria-label="Navegación principal"><button id="t-d" onclick="tab('d')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/></svg><span>Inicio</span></button><button id="t-m" onclick="tab('m')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"/></svg><span>Movimientos</span></button><button id="t-b" onclick="tab('b')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-5 5h2"/></svg><span>Presupuesto</span></button><button id="t-p" onclick="tab('p')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18M7 15l5-5 4 3 5-7"/></svg><span>Patrimonio</span></button><button id="t-i" onclick="tab('i')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Más</span></button></nav>
 
 <section id="d" hidden aria-labelledby="heading-d">
- <h1 id="heading-d">Resumen</h1>
+ <div class="movement-heading"><h1 id="heading-d">Resumen</h1><button class="b" onclick="dashboardNewMovement()" aria-label="Registrar movimiento">+</button></div>
+ <div class="row movement-month"><button class="b" onclick="shiftDashboardMonth(-1)" aria-label="Mes anterior">‹</button><input id="dashboardMonth" type="month" aria-label="Mes del resumen" onchange="dash()"><button class="b" onclick="shiftDashboardMonth(1)" aria-label="Mes siguiente">›</button></div>
+ <div class="dashboard-hero" id="dashboardWorth" aria-live="polite">Cargando patrimonio…</div>
+ <div class="k dashboard-kpis" id="dashboardTotals"></div>
+ <div class="card dashboard-block" id="dashboardBalance"></div>
+ <div class="card dashboard-block" id="dashboardBudget"></div>
+ <div class="dashboard-block"><div class="movement-heading"><h2>Últimos movimientos</h2><button class="dashboard-link" onclick="dashboardMovements()">Ver todos</button></div><div id="dashboardRecent"></div></div>
+ <button class="b dashboard-quick" onclick="dashboardNewMovement()">+ Registrar movimiento</button>
+ <details class="entry-disclosure dashboard-block" id="dashboardAnalytics" ontoggle="if(this.open)draw()"><summary>Análisis y gráficos</summary>
  <div class="row"><select id="yy" onchange="draw()"></select>
  <select id="mm" onchange="draw()"><option value="">Todo el año</option></select></div>
  <div class="k" id="kpi"></div>
@@ -95,7 +118,7 @@ table{font-size:14px}
   <div class="card"><b>Ingresos y gastos por mes</b><div class="w"><canvas id="c2"></canvas></div></div>
   <div class="card"><b>Evolución de las 5 categorías principales</b><div class="w"><canvas id="c3"></canvas></div></div>
   <div class="card"><b>Gasto mensual, año contra año</b><div class="w"><canvas id="c4"></canvas></div></div>
- </div>
+ </div></details>
 </section>
 
 <section id="m" hidden aria-labelledby="heading-m">
@@ -161,15 +184,35 @@ const MN='Ene Feb Mar Abr May Jun Jul Ago Sep Oct Nov Dic'.split(' ');
 const PAL=['#2f5fd0','#e08a1e','#2a9d8f','#c8453a','#8e5cb5','#6b7a90','#b5a02a','#d6609a','#4aa3df','#7aa63a'];
 let S=[],CH={};
 MN.forEach((m,i)=>$('#mm').add(new Option(m,String(i+1).padStart(2,'0'))));
-const LD=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};$('#fd').value=LD();$('#mon').value=$('#fd').value.slice(0,7);$('#bd').value=$('#fd').value;$('#bm').value=$('#mon').value;
+const LD=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};$('#fd').value=LD();$('#mon').value=$('#fd').value.slice(0,7);$('#bd').value=$('#fd').value;$('#bm').value=$('#mon').value;$('#dashboardMonth').value=$('#mon').value;
 function tab(n){document.querySelectorAll('.entry-disclosure[open]').forEach(d=>d.open=false);document.querySelectorAll('section').forEach(s=>s.hidden=s.id!=n);
  document.querySelectorAll('nav button').forEach(b=>{const active=b.id==='t-'+(n==='o'?'i':n);b.classList.toggle('on',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
  window.scrollTo(0,0);
  ({d:dash,m:list,b:budget,p:patri,o:goals,i:settings})[n]();}
 function mk(id,type,data,opt={}){CH[id]?.destroy();CH[id]=new Chart($('#'+id),{type,data,options:{maintainAspectRatio:false,...opt}})}
-async function dash(){S=await api('summary');const ys=[...new Set(S.map(r=>r.y))].sort().reverse(),c=$('#yy').value;
- $('#yy').innerHTML=ys.map(y=>`<option>${y}</option>`).join('');if(ys.includes(c))$('#yy').value=c;draw();}
+let dashboardRequest=0;
+function shiftDashboardMonth(delta){const [y,m]=$('#dashboardMonth').value.split('-').map(Number);const d=new Date(y,m-1+delta,1);$('#dashboardMonth').value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');dash();}
+function dashboardMovements(){ $('#mon').value=$('#dashboardMonth').value;$('#movementSearch').value='';$('#movementKind').value='';$('#tf').value='';tab('m');}
+function dashboardNewMovement(){dashboardMovements();$('#fd').value=$('#dashboardMonth').value===LD().slice(0,7)?LD():$('#dashboardMonth').value+'-01';openMovement();}
+function dashboardBudgetOpen(){$('#bm').value=$('#dashboardMonth').value;tab('b');}
+function dashboardSpark(values){if(values.length<2)return '';const lo=Math.min(...values),hi=Math.max(...values),span=hi-lo||1;const points=values.map((v,i)=>(i*300/(values.length-1)).toFixed(2)+','+(52-(v-lo)/span*44).toFixed(2)).join(' ');return '<svg class="dashboard-spark" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"><polyline points="'+points+'" fill="none" stroke="#a9d8bd" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg>';}
+async function dash(){
+ const request=++dashboardRequest,month=$('#dashboardMonth').value;
+ const [summary,N,B,rows]=await Promise.all([api('summary'),api('networth'),api('budget'),api('tx?month='+encodeURIComponent(month))]);if(request!==dashboardRequest)return;
+ S=summary;const [y,m]=month.split('-'),per=S.filter(r=>r.y==y&&r.m==m),sum=k=>per.filter(r=>r.kind===k).reduce((s,r)=>s+r.t,0),I=sum('ingreso'),G=sum('gasto'),balance=I-G;
+ const history=N.dates.map((date,i)=>({date,value:Object.values(N.accounts).reduce((s,v)=>s+v[i],0)})).filter(x=>x.date.slice(0,7)<=month);
+ const current=history.at(-1)?.value||0,previous=history.filter(x=>x.date.slice(0,7)<month).at(-1)?.value||0,delta=current-previous;
+ const signed=v=>(v>0?'+':'')+eur(v);
+ $('#dashboardWorth').innerHTML='<small>Patrimonio total</small><strong id="dashboardWorthValue">'+eur(current)+'</strong><span>'+signed(delta)+' respecto al mes anterior</span>'+dashboardSpark(history.slice(-31).map(x=>x.value))+'<button onclick="tab(\'p\')">Ver patrimonio ›</button>';
+ $('#dashboardTotals').innerHTML='<div class="card"><small>Ingresos</small><b class="pos" id="dashboardIncome">'+eur(I)+'</b></div><div class="card"><small>Gastos</small><b class="neg" id="dashboardExpenses">'+eur(G)+'</b></div>';
+ $('#dashboardBalance').innerHTML='<div class="dashboard-pair"><div><small>Balance mensual</small><strong id="dashboardNet" class="'+(balance<0?'neg':'pos')+'">'+signed(balance)+'</strong></div><div><small>Tasa de ahorro</small><strong id="dashboardRate">'+(I?Math.round(balance/I*100)+' %':'—')+'</strong></div></div>';
+ const planned=B.reduce((s,b)=>s+b.amount,0),categories=new Set(B.map(b=>b.category)),spent=per.filter(r=>r.kind==='gasto'&&categories.has(r.category)).reduce((s,r)=>s+r.t,0),available=planned-spent;
+ $('#dashboardBudget').innerHTML='<div class="movement-heading"><h2>Presupuesto</h2><button class="dashboard-link" onclick="dashboardBudgetOpen()">Ver ›</button></div>'+(planned?'<small>Disponible en categorías presupuestadas</small><strong class="dashboard-value '+(available<0?'neg':'pos')+'">'+eur(available)+'</strong><div class="bar"><i style="width:'+Math.min(100,Math.max(0,spent/planned*100))+'%;background:'+(available<0?'var(--out)':'var(--in)')+'"></i></div><div class="dashboard-pair"><small>Presupuestado '+eur(planned)+'</small><small>Gastado '+eur(spent)+'</small></div>':'<p class="mu">Todavía no tienes presupuestos.</p><button class="b" onclick="dashboardBudgetOpen()">Crear presupuesto</button>');
+ $('#dashboardRecent').innerHTML=rows.length?'<div class="card movement-group">'+rows.slice(0,5).map(x=>`<button class="movement-item" onclick="dashboardMovements()"><span class="movement-icon ${movementColor(x)}" aria-hidden="true">${x.kind==='ahorro'?'↔':x.kind==='ingreso'?'↓':'↑'}</span><span class="movement-copy"><strong>${esc(x.concept||x.category||movementLabel(x))}</strong><small>${esc(x.category||movementLabel(x))} · ${esc(x.date)}</small></span><strong class="movement-amount ${movementColor(x)}">${movementAmount(x)}</strong></button>`).join('')+'</div>':'<div class="card movement-empty"><p class="mu">Sin movimientos este mes.</p></div>';
+ const ys=[...new Set([LD().slice(0,4),...S.map(r=>String(r.y))])].sort().reverse(),c=$('#yy').value;$('#yy').innerHTML=ys.map(y=>'<option>'+esc(y)+'</option>').join('');$('#yy').value=ys.includes(c)?c:y;if($('#dashboardAnalytics').open)draw();
+}
 function draw(){
+ if(typeof Chart==="undefined")return;
  const y=$('#yy').value,mo=$('#mm').value,R=S.filter(r=>r.y==y),per=R.filter(r=>!mo||r.m==mo);
  const sm=(a,f)=>a.filter(f).reduce((s,r)=>s+r.t,0),I=sm(per,r=>r.kind=='ingreso'),G=sm(per,r=>r.kind=='gasto');
  $('#kpi').innerHTML=[['Ingresos',eur(I)],['Gastos',eur(G)],['Ingresos − gastos',eur(I-G)],['Ahorro e inversión',eur(sm(per,r=>r.kind=='ahorro'))],['Tasa de ahorro',I?Math.round((I-G)/I*100)+' %':'–']]
