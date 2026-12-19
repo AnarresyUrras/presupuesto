@@ -100,6 +100,18 @@ table{font-size:14px}
 .dashboard-budget-category{border-top:1px solid var(--bd);margin-top:14px;padding-top:12px}
 .dashboard-budget-category strong:first-child{min-width:0;overflow-wrap:anywhere}
 .dashboard-budget-category strong:last-child{white-space:nowrap}
+#dashboardBudget .dashboard-budget-category strong{font-size:15px;font-weight:600;line-height:1.35}
+#dashboardBudget .dashboard-single-category{font-size:15px;font-weight:600;color:var(--fg);overflow-wrap:anywhere}
+#dashboardBudget .movement-heading{margin-bottom:4px}
+#dashboardBudget .bar{margin:6px 0}
+@media(max-width:600px){
+ #d .dashboard-hero{padding:14px 16px;gap:4px;margin-bottom:8px}
+ #d .dashboard-hero button{min-height:44px}
+ #d .dashboard-block{margin-top:8px}
+ #d .dashboard-kpis .card,#dashboardBalance,#dashboardBudget{padding:12px 14px}
+ #dashboardBudget .dashboard-budget-category{margin-top:8px;padding-top:8px}
+ #dashboardBudget .dashboard-value{font-size:20px}
+}
 #budgetForm{position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;background:var(--bg);color:var(--fg);padding:16px;overflow:auto}
 .budget-fields,.budget-fields label,.budget-actions{display:grid;gap:12px}
 .budget-fields input,.budget-fields select{width:100%;min-width:0}
@@ -232,7 +244,7 @@ async function dash(){
  $('#dashboardBalance').innerHTML='<div class="dashboard-pair"><div><small>Balance mensual</small><strong id="dashboardNet" class="'+(balance<0?'neg':'pos')+'">'+signed(balance)+'</strong></div><div><small>Tasa de ahorro</small><strong id="dashboardRate">'+(I?Math.round(balance/I*100)+' %':'—')+'</strong></div></div>';
  const planned=B.reduce((s,b)=>s+b.amount,0),categories=new Set(B.map(b=>b.category)),spent=per.filter(r=>r.kind==='gasto'&&categories.has(r.category)).reduce((s,r)=>s+r.t,0),available=planned-spent;
  $('#dashboardBudget').innerHTML='<div class="movement-heading"><h2>Presupuesto</h2><button class="dashboard-link" onclick="dashboardBudgetOpen()">Ver ›</button></div>'+(planned?'<small>Disponible en categorías presupuestadas</small><strong class="dashboard-value '+(available<0?'neg':'pos')+'">'+eur(available)+'</strong><div class="bar"><i style="width:'+Math.min(100,Math.max(0,spent/planned*100))+'%;background:'+(available<0?'var(--out)':'var(--accent)')+'"></i></div><div class="dashboard-pair"><small>Presupuestado '+eur(planned)+'</small><small>Gastado '+eur(spent)+'</small></div>':'<p class="mu">Todavía no tienes presupuestos.</p><button class="b" onclick="dashboardBudgetOpen()">Crear presupuesto</button>');
- if(B.length)$('#dashboardBudget').insertAdjacentHTML('beforeend',B.map(b=>{
+ if(B.length===1){const heading=$('#dashboardBudget h2');heading.textContent='Presupuesto';const label=$('#dashboardBudget > small');if(label){label.textContent=B[0].category;label.classList.add('dashboard-single-category');}}else if(B.length)$('#dashboardBudget').insertAdjacentHTML('beforeend',B.map(b=>{
   const used=per.filter(r=>r.kind==='gasto'&&r.category===b.category).reduce((sum,r)=>sum+r.t,0),left=b.amount-used;
   const percent=b.amount>0?Math.min(100,Math.max(0,used/b.amount*100)):used>0?100:0;
   return '<div class="dashboard-budget-category"><div class="dashboard-pair"><strong>'+esc(b.category)+'</strong><strong class="'+(left<0?'neg':'pos')+'">'+eur(left)+'</strong></div><div class="bar"><i style="width:'+percent+'%;background:'+(left<0?'var(--out)':'var(--accent)')+'"></i></div><div class="dashboard-pair"><small>Presupuestado '+eur(b.amount)+'</small><small>Gastado '+eur(used)+'</small></div></div>';
