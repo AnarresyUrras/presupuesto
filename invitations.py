@@ -76,3 +76,34 @@ class InvitationStore(SpaceStore):
             self._require_shared_owner(conn, owner, space_id)
             conn.execute("DELETE FROM space_invitations WHERE space_id = ? AND email = ?",
                          (space_id, email))
+
+    @staticmethod
+    def _remove_membership(conn, space_id, user_id):
+        removed = conn.execute("DELETE FROM space_members WHERE space_id = ? AND user_id = ?",
+                               (space_id, user_id)).rowcount
+        if not removed:
+            raise ValueError("Membership unavailable")
+        conn.execute("""DELETE FROM active_spaces WHERE space_id = ?
+            AND session_digest IN (SELECT digest FROM user_sessions WHERE user_id = ?)""",
+            (space_id, user_id))
+        conn.execute("""DELETE FROM space_invitations WHERE space_id = ?
+            AND email = (SELECT email FROM users WHERE id = ?)""", (space_id, user_id))
+
+    def remove_member(self, session_token, space_id, member_id):
+        if type(member_id) is not int or not 0 < member_id <= 9223372036854775807:
+            raise ValueError("Membership unavailable")
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            owner = self._session_owner(conn, session_token)
+            self._require_shared_owner(conn, owner, space_id)
+            self._remove_membership(conn, space_id, member_id)
+
+    def leave_space(self, session_token, space_id):
+        if type(space_id) is not int or not 0 < space_id <= 9223372036854775807:
+            raise ValueError("Space unavailable")
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            user_id = self._session_owner(conn, session_token)
+            if self._space_role(conn, user_id, space_id) != "member":
+                raise ValueError("Membership unavailable")
+            self._remove_membership(conn, space_id, user_id)
