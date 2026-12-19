@@ -13,7 +13,8 @@ from wsgi import application
 
 
 class AuthBrowserTests(unittest.TestCase):
-    def test_login_and_registration(self):
+    @patch("cloud_auth.send_account_email")
+    def test_login_and_registration(self, mail):
         with tempfile.TemporaryDirectory() as directory:
             db = Path(directory) / "synthetic.sqlite"
             store = UserStore(db.with_name(db.name + ".auth.sqlite"))
@@ -51,14 +52,19 @@ class AuthBrowserTests(unittest.TestCase):
                                 page.goto(origin + "/login")
                                 page.get_by_role("button", name="Crear cuenta", exact=True).click()
                                 page.locator("#email").fill("new@example.test")
+                                expect(page.locator("#password")).to_be_hidden()
+                                page.locator("#submit").click()
+                                expect(page.locator("#status")).to_contain_text("Si puedes registrarte")
+                                token = mail.call_args.args[1]
+                                page.goto(origin + "/verify#token=" + token)
                                 page.locator("#password").fill(password)
                                 page.locator("#confirm").fill("different-password")
                                 page.locator("#submit").click()
                                 expect(page.locator("#status")).to_have_text("Las contraseñas no coinciden.")
                                 page.locator("#confirm").fill(password)
                                 page.locator("#submit").click()
-                                expect(page.locator("#status")).to_contain_text("Cuenta creada")
-                                page.locator("#switch").click()
+                                expect(page.locator("#status")).to_contain_text("Correo verificado")
+                                page.goto(origin + "/login")
                                 page.locator("#email").fill("alice@example.test")
                                 page.locator("#password").fill("wrong-password")
                                 page.locator("#submit").click()
@@ -68,6 +74,54 @@ class AuthBrowserTests(unittest.TestCase):
                                     page.locator("#submit").click()
                                 self.assertEqual(login.value.status, 200)
                                 page.wait_for_url(origin + "/")
+                                page.goto(origin + "/login")
+                                page.get_by_role("link", name="¿Olvidaste tu contraseña?").click()
+                                page.locator("#email").fill("alice@example.test")
+                                page.locator("#submit").click()
+                                expect(page.locator("#status")).to_contain_text("recibirás un correo")
+                                reset_token = mail.call_args.args[1]
+                                page.goto(origin + "/reset#token=" + reset_token)
+                                new_password = "synthetic-recovered-password"
+                                page.locator("#password").fill(new_password)
+                                page.locator("#confirm").fill(new_password)
+                                page.locator("#submit").click()
+                                expect(page.locator("#status")).to_contain_text("Contraseña actualizada")
+                                # Open a fresh document rather than navigating only its fragment.
+                                page.goto("about:blank")
+                                page.goto(origin + "/reset#token=" + reset_token)
+                                page.locator("#password").fill(new_password)
+                                page.locator("#confirm").fill(new_password)
+                                page.locator("#submit").click()
+                                expect(page.locator("#status")).to_contain_text("No se ha podido completar")
+                                page.goto(origin + "/login")
+                                page.locator("#email").fill("alice@example.test")
+                                page.locator("#password").fill(password)
+                                page.locator("#submit").click()
+                                expect(page.locator("#status")).to_contain_text("incorrectos")
+                                page.locator("#password").fill(new_password)
+                                with page.expect_response(lambda response: response.url == origin + "/login" and response.request.method == "POST") as recovered:
+                                    page.locator("#submit").click()
+                                self.assertEqual(recovered.value.status, 200)
+                                page.wait_for_url(origin + "/")
+                                page.goto(origin + "/login")
+                                page.get_by_role("button", name="Crear cuenta", exact=True).click()
+                                page.locator("#email").fill("pending@example.test")
+                                page.locator("#submit").click()
+                                expect(page.locator("#status")).to_contain_text("Si puedes registrarte")
+                                old_token = mail.call_args.args[1]
+                                page.get_by_role("link", name="Reenviar correo de verificación").click()
+                                page.locator("#email").fill("pending@example.test")
+                                page.locator("#submit").click()
+                                expect(page.locator("#status")).to_contain_text("recibirás un correo")
+                                new_token = mail.call_args.args[1]
+                                self.assertNotEqual(old_token, new_token)
+                                for token, expected in ((old_token, "No se ha podido completar"), (new_token, "Correo verificado")):
+                                    page.goto("about:blank")
+                                    page.goto(origin + "/verify#token=" + token)
+                                    page.locator("#password").fill(password)
+                                    page.locator("#confirm").fill(password)
+                                    page.locator("#submit").click()
+                                    expect(page.locator("#status")).to_contain_text(expected)
                                 self.assertFalse(db.exists())
                             finally:
                                 browser.close()
