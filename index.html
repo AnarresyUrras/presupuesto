@@ -97,6 +97,15 @@ table{font-size:14px}
 .dashboard-link{background:none;border:0;color:var(--accent-text);font:inherit;font-weight:600;min-height:44px;cursor:pointer}
 .dashboard-quick{width:100%;margin-top:12px}
 #dashboardBudget .bar{margin:10px 0}
+#budgetForm{position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;background:var(--bg);color:var(--fg);padding:16px;overflow:auto}
+.budget-fields,.budget-fields label,.budget-actions{display:grid;gap:12px}
+.budget-fields input,.budget-fields select{width:100%;min-width:0}
+#budgetAmount{font-size:28px;font-weight:600}
+.budget-card .movement-heading{align-items:flex-start}
+.budget-card .movement-heading>div{min-width:0;overflow-wrap:anywhere}
+.budget-card small{display:block}
+.budget-card .entry-disclosure{margin-top:12px}
+.budget-card .bar{margin-bottom:8px}
 </style></head><body>
 <nav aria-label="Navegación principal"><button id="t-d" onclick="tab('d')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/></svg><span>Inicio</span></button><button id="t-m" onclick="tab('m')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"/></svg><span>Movimientos</span></button><button id="t-b" onclick="tab('b')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-5 5h2"/></svg><span>Presupuesto</span></button><button id="t-p" onclick="tab('p')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18M7 15l5-5 4 3 5-7"/></svg><span>Patrimonio</span></button><button id="t-i" onclick="tab('i')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Más</span></button></nav>
 
@@ -137,9 +146,21 @@ table{font-size:14px}
 </section>
 
 <section id="b" hidden aria-labelledby="heading-b">
- <h1 id="heading-b">Presupuestos</h1>
- <div class="row"><input id="bm" type="month" onchange="budget()"><span class="mu">Límite mensual por categoría, comparado con lo gastado ese mes.</span></div>
- <div class="card"><table><thead><tr><th>Categoría<th>Límite mensual<th><th>Gastado</thead><tbody id="bl"></tbody></table></div>
+ <div class="movement-heading"><h1 id="heading-b">Presupuestos</h1><button class="b" onclick="openBudget()" aria-label="Nuevo presupuesto">+</button></div>
+ <div class="row movement-month"><button class="b" onclick="shiftBudgetMonth(-1)" aria-label="Mes anterior">‹</button><input id="bm" type="month" onchange="budget()" aria-label="Mes del presupuesto"><button class="b" onclick="shiftBudgetMonth(1)" aria-label="Mes siguiente">›</button></div>
+ <div class="dashboard-hero" id="budgetSummary"></div>
+ <div id="bl"></div>
+ <button class="b dashboard-quick" onclick="openBudget()">+ Nuevo presupuesto</button>
+ <dialog id="budgetForm" aria-labelledby="budgetTitle"><div class="movement-heading"><h2 id="budgetTitle">Nuevo presupuesto</h2><button class="b" onclick="this.closest('dialog').close()" aria-label="Cerrar">✕</button></div>
+ <form class="card budget-fields" onsubmit="event.preventDefault();saveBudgetForm()">
+ <label>Importe (€)<input id="budgetAmount" type="number" min="0.01" step="0.01" required inputmode="decimal"></label>
+ <label>Categoría<input id="budgetCategory" list="budgetCategories" required placeholder="Selecciona o escribe una categoría"></label><datalist id="budgetCategories"></datalist>
+ <small class="mu">Puedes escribir una categoría nueva.</small>
+ <label>Frecuencia<select id="budgetMode"><option value="once">Solo este mes</option><option value="monthly">Todos los meses desde el inicio</option></select></label>
+ <label>Mes de inicio<input id="budgetStart" type="month" required></label>
+ <p class="mu" id="budgetHint">Los cambios no afectan a meses anteriores.</p><p id="budgetError" role="alert"></p>
+ <button class="b" type="submit">Guardar presupuesto</button>
+ </form></dialog>
 </section>
 <section id="p" hidden aria-labelledby="heading-p">
  <h1 id="heading-p">Patrimonio</h1>
@@ -198,7 +219,7 @@ function dashboardBudgetOpen(){$('#bm').value=$('#dashboardMonth').value;tab('b'
 function dashboardSpark(values){if(values.length<2)return '';const lo=Math.min(...values),hi=Math.max(...values),span=hi-lo||1;const points=values.map((v,i)=>(i*300/(values.length-1)).toFixed(2)+','+(52-(v-lo)/span*44).toFixed(2)).join(' ');return '<svg class="dashboard-spark" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"><polyline points="'+points+'" fill="none" stroke="#c6a15a" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg>';}
 async function dash(){
  const request=++dashboardRequest,month=$('#dashboardMonth').value;
- const [summary,N,B,rows]=await Promise.all([api('summary'),api('networth'),api('budget'),api('tx?month='+encodeURIComponent(month))]);if(request!==dashboardRequest)return;
+ const [summary,N,B,rows]=await Promise.all([api('summary'),api('networth'),api('budget?month='+encodeURIComponent(month)),api('tx?month='+encodeURIComponent(month))]);if(request!==dashboardRequest)return;
  S=summary;const [y,m]=month.split('-'),per=S.filter(r=>r.y==y&&r.m==m),sum=k=>per.filter(r=>r.kind===k).reduce((s,r)=>s+r.t,0),I=sum('ingreso'),G=sum('gasto'),balance=I-G;
  const history=N.dates.map((date,i)=>({date,value:Object.values(N.accounts).reduce((s,v)=>s+v[i],0)})).filter(x=>x.date.slice(0,7)<=month);
  const current=history.at(-1)?.value||0,previous=history.filter(x=>x.date.slice(0,7)<month).at(-1)?.value||0,delta=current-previous;
@@ -267,13 +288,23 @@ const X=(t,f)=>`<button onclick="${f}" title="Eliminar" style="border:0;backgrou
 async function accsel(){const [balances,worth]=await Promise.all([api('balance'),api('networth')]);const a=[...new Set([...balances.map(b=>b.account),...Object.keys(worth.accounts)])];$('#da').innerHTML=a.map(x=>`<option value="${esc(x)}">`).join('')}
 async function tagsel(){accsel();const t=await api('tags'),c=$('#tf').value;$('#tf').innerHTML='<option value="">Todas las etiquetas</option>'+t.map(x=>`<option>${esc(x)}</option>`).join('');$('#tf').value=c;}
 let CATS=[];
-async function budget(){const [S2,B]=await Promise.all([api('summary'),api('budget')]);
- const m=$('#bm').value||$('#mon').value,[y,mo]=m.split('-'),bm=Object.fromEntries(B.map(b=>[b.category,b.amount])),sp={};
- S2.filter(r=>r.y==y&&r.m==mo&&r.kind=='gasto').forEach(r=>sp[r.category]=(sp[r.category]||0)+r.t);
- CATS=[...new Set([...Object.keys(bm),...Object.keys(sp)])].sort();
- $('#bl').innerHTML=CATS.map((c,i)=>{const a=bm[c]||0,s=sp[c]||0,p=a?s/a:0;
-  return `<tr><td>${esc(c)}<td><input type="number" value="${a||''}" placeholder="Sin límite" style="width:110px" onchange="setB(this,${i})"><td style="width:35%">${a?`<div class="bar"><i style="width:${Math.min(p*100,100)}%;background:${p>1?'var(--out)':p>.8?'#e08a1e':'var(--in)'}"></i></div>`:''}<td>${eur(s)}${a?` <small>de ${eur(a)} · ${Math.round(p*100)} %</small>`:''}</tr>`}).join('')||'<tr><td class="mu">Sin gastos todavía.</tr>';}
-async function setB(el,i){await Q('budget',{category:CATS[i],amount:parseFloat(el.value)||0});budget();}
+let budgetRows=[],budgetRequest=0;
+function shiftBudgetMonth(delta){const [y,m]=$('#bm').value.split('-').map(Number);const date=new Date(y,m-1+delta,1);$('#bm').value=date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0');budget();}
+async function budget(){
+ const request=++budgetRequest,month=$('#bm').value,[y,mo]=month.split('-');
+ const [summary,B]=await Promise.all([api('summary'),api('budget?month='+encodeURIComponent(month))]);if(request!==budgetRequest)return;
+ const sp=new Map();summary.filter(r=>r.y==y&&r.m==mo&&r.kind==='gasto').forEach(r=>sp.set(r.category,(sp.get(r.category)||0)+r.t));
+ budgetRows=B;const planned=B.reduce((s,b)=>s+b.amount,0),spent=B.reduce((s,b)=>s+(sp.get(b.category)||0),0),available=planned-spent;
+ $('#budgetSummary').innerHTML='<small>Disponible</small><strong id="budgetAvailable">'+eur(available)+'</strong><div class="dashboard-pair"><span>Presupuestado '+eur(planned)+'</span><span>Gastado '+eur(spent)+'</span></div>';
+ $('#bl').innerHTML=B.map((b,i)=>{const used=sp.get(b.category)||0,left=b.amount-used;return `<div class="card dashboard-block budget-card"><div class="movement-heading"><div><strong>${esc(b.category)}</strong><small>${b.override?(b.recurring?'Excepción mensual':'Solo este mes'):'Recurrente'}</small></div><strong class="${left<0?'neg':'pos'}">${eur(left)}</strong></div><div class="bar"><i style="width:${b.amount?Math.min(100,Math.max(0,used/b.amount*100)):used>0?100:0}%;background:${left<0?'var(--out)':'var(--accent)'}"></i></div><div class="dashboard-pair"><small>Gastado ${eur(used)}</small><small>Presupuesto ${eur(b.amount)}</small></div><details class="entry-disclosure"><summary>Opciones</summary><div class="budget-actions"><button class="b" onclick="openBudget(${i},'once')">Modificar solo este mes</button>${b.recurring?`<button class="b" onclick="openBudget(${i},'monthly')">Modificar desde este mes</button><button class="b" onclick="budgetAction(${i},'end')">Finalizar desde este mes</button>` : ''}${b.override?`<button class="b" onclick="budgetAction(${i},'reset')">Eliminar excepción mensual</button>`:`<button class="b" onclick="budgetAction(${i},'skip')">Omitir este mes</button>`}</div></details></div>`;}).join('')||'<div class="card movement-empty"><strong>Sin presupuestos este mes</strong><p class="mu">Crea un presupuesto puntual o recurrente.</p></div>';
+ const unplanned=[...sp].filter(([category])=>!B.some(b=>b.category===category));if(unplanned.length)$('#bl').insertAdjacentHTML('beforeend','<div class="card dashboard-block"><h2>Gastos sin presupuesto</h2>'+unplanned.map(([category,amount])=>'<div class="dashboard-pair"><span>'+esc(category)+'</span><strong>'+eur(amount)+'</strong></div>').join('')+'</div>');
+}
+async function openBudget(index,mode='once'){
+ const row=budgetRows[index];$('#budgetTitle').textContent=row?'Modificar presupuesto':'Nuevo presupuesto';$('#budgetCategory').value=row?.category||'';$('#budgetCategory').readOnly=!!row;$('#budgetAmount').value=row?.amount||'';$('#budgetMode').value=mode;$('#budgetStart').value=$('#bm').value;$('#budgetError').textContent='';$('#budgetForm').showModal();
+ const names=await api('cats');$('#budgetCategories').innerHTML=names.filter(Boolean).map(n=>'<option value="'+esc(n)+'">').join('');
+}
+async function saveBudgetForm(){const b={category:$('#budgetCategory').value.trim(),amount:Number($('#budgetAmount').value),mode:$('#budgetMode').value,month:$('#budgetStart').value};const r=await Q('budget',b);if(r.error){$('#budgetError').textContent=r.error;return;}$('#budgetForm').close();$('#bm').value=b.month;budget();}
+async function budgetAction(i,mode){const row=budgetRows[i];if(!row||!confirm('¿Confirmar el cambio desde '+$('#bm').value+'?'))return;const r=await Q('budget',{category:row.category,month:$('#bm').value,mode});if(r.error){alert(r.error);return;}budget();}
 async function patri(){const [N,R]=await Promise.all([api('networth'),api('balance')]),ds=N.dates,ac=Object.keys(N.accounts);
  const tot=ds.map((_,i)=>ac.reduce((s,a)=>s+N.accounts[a][i],0));
  const lk=(N.locked||[]).filter(a=>ac.includes(a)),L=ds.map((_,i)=>lk.reduce((s,a)=>s+N.accounts[a][i],0)),k=(t,v)=>`<div class="card"><small>${t}</small><b>${eur(v)}</b></div>`;
