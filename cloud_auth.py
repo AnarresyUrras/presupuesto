@@ -7,7 +7,7 @@ from auth import SESSION_SECONDS, new_token
 from users import normalize_email
 from account_tokens import AccountTokenStore
 from spaces import SpaceStore
-from invitations import InvitationStore
+from invitations import InvitationStore, InvitationRateLimit
 from account_mail import send_account_email
 from cloud_config import cloud_database_path
 
@@ -92,9 +92,11 @@ def _handle_auth(request, environ, method, path):
                 return request.out(invitations.membership_details(token, space_id))
             if path == "/api/spaces/invite":
                 email = normalize_email(body.get("email"))
-                if not store.reserve_account_attempt(path, environ.get("REMOTE_ADDR") or "unknown", email):
+                try:
+                    invitation = invitations.issue_invitation(
+                        token, space_id, email, address=environ.get("REMOTE_ADDR") or "unknown")
+                except InvitationRateLimit:
                     return request.out({"error": "Too many attempts"}, status=429)
-                invitation = invitations.issue_invitation(token, space_id, email)
                 try:
                     send_account_email(email, invitation, "invite")
                 except (ValueError, RuntimeError):
