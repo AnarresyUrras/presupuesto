@@ -11,6 +11,13 @@ COOKIE = "__Host-presupuesto"
 
 
 def handle_auth(request, environ, method, path):
+    try:
+        return _handle_auth(request, environ, method, path)
+    except (sqlite3.Error, OSError):
+        return request.out({"error": "Authentication unavailable"}, status=503)
+
+
+def _handle_auth(request, environ, method, path):
     if environ.get("wsgi.url_scheme") != "https":
         return request.out({"error": "HTTPS required"}, status=403)
     try:
