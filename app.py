@@ -121,6 +121,66 @@ def networth(c):
             'unassigned_count': len(rows) - len(txs)}
 
 
+def valid_month(value):
+    return isinstance(value, str) and valid_date(value + '-01')
+
+
+def init_budgets(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS budget_schedule(
+        category TEXT NOT NULL, month TEXT NOT NULL, amount REAL NOT NULL,
+        PRIMARY KEY(category, month))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS budget_override(
+        category TEXT NOT NULL, month TEXT NOT NULL, amount REAL NOT NULL,
+        PRIMARY KEY(category, month))""")
+    c.execute("CREATE TABLE IF NOT EXISTS budget_migration(version INTEGER PRIMARY KEY)")
+    if not c.execute("SELECT 1 FROM budget_migration WHERE version=1").fetchone():
+        month = datetime.date.today().strftime('%Y-%m')
+        c.execute("""INSERT OR IGNORE INTO budget_schedule(category,month,amount)
+            SELECT category,?,amount FROM budget WHERE amount>0""", (month,))
+        c.execute("INSERT INTO budget_migration VALUES(1)")
+
+
+def effective_budgets(c, month):
+    schedules = {}
+    for row in c.execute("SELECT * FROM budget_schedule WHERE month<=? ORDER BY month", (month,)):
+        schedules[row['category']] = dict(row)
+    overrides = {r['category']: dict(r) for r in c.execute(
+        "SELECT * FROM budget_override WHERE month=?", (month,))}
+    result = []
+    for category in sorted(schedules.keys() | overrides.keys()):
+        schedule = schedules.get(category)
+        override = overrides.get(category)
+        effective = override if override is not None else schedule
+        if effective['amount'] > 0 or (override is not None and schedule and schedule['amount'] > 0):
+            result.append(dict(category=category, amount=effective['amount'],
+                               recurring=bool(schedule and schedule['amount'] > 0),
+                               override=override is not None,
+                               start=schedule['month'] if schedule else None))
+    return result
+
+
+def save_budget(c, b):
+    category, month, mode = b.get('category'), b.get('month'), b.get('mode')
+    amount = b.get('amount')
+    if not isinstance(category, str) or not category.strip() or not valid_month(month):
+        raise ValueError('Selecciona una categoría y un mes válidos.')
+    if mode not in ('monthly', 'once', 'end', 'reset', 'skip'):
+        raise ValueError('Frecuencia inválida.')
+    if mode in ('monthly', 'once') and (not valid_amount(amount) or amount <= 0):
+        raise ValueError('Introduce un importe positivo.')
+    category = category.strip()
+    names = [r[0] for r in c.execute("""SELECT category FROM tx UNION SELECT category FROM budget_schedule
+        UNION SELECT category FROM budget_override UNION SELECT category FROM rec""") if r[0]]
+    category = next((name for name in sorted(names) if name.casefold() == category.casefold()), category)
+    if mode == 'reset':
+        c.execute("DELETE FROM budget_override WHERE category=? AND month=?", (category, month))
+    else:
+        table = 'budget_schedule' if mode in ('monthly', 'end') else 'budget_override'
+        value = 0 if mode in ('end', 'skip') else amount
+        c.execute(f"INSERT OR REPLACE INTO {table}(category,month,amount) VALUES(?,?,?)",
+                  (category, month, value))
+
+
 def init():
     with db() as c:
         c.execute('''CREATE TABLE IF NOT EXISTS tx(id INTEGER PRIMARY KEY, date TEXT, kind TEXT,
@@ -129,6 +189,7 @@ def init():
             CREATE TABLE IF NOT EXISTS balance(id INTEGER PRIMARY KEY, date TEXT, account TEXT, amount REAL, source TEXT DEFAULT 'manual');
             CREATE TABLE IF NOT EXISTS rule(id INTEGER PRIMARY KEY, pattern TEXT, category TEXT, tags TEXT);
             CREATE TABLE IF NOT EXISTS goal(id INTEGER PRIMARY KEY, name TEXT, target REAL, saved REAL DEFAULT 0, deadline TEXT);''')
+        init_budgets(c)
         try:
             c.execute("ALTER TABLE tx ADD COLUMN tags TEXT DEFAULT ''")
         except sqlite3.OperationalError:
@@ -276,7 +337,7 @@ class H(BaseHTTPRequestHandler):
                     r = c.execute("SELECT * FROM tx WHERE substr(date,1,7)=? ORDER BY date DESC, id DESC",
                                   (q.get('month', [''])[0],)).fetchall()
             elif u.path == '/api/cats':
-                r = c.execute("SELECT DISTINCT category FROM tx ORDER BY 1").fetchall()
+                r = c.execute("SELECT category FROM tx UNION SELECT category FROM budget_schedule UNION SELECT category FROM budget_override UNION SELECT category FROM rec ORDER BY 1").fetchall()
                 return self.out([x[0] for x in r])
             elif u.path == '/api/tags':
                 ts = {t for x in c.execute("SELECT tags FROM tx WHERE tags<>''").fetchall() for t in x[0].split(',') if t}
@@ -287,7 +348,12 @@ class H(BaseHTTPRequestHandler):
                                  for table in ('tx', 'rec')})
             elif u.path == '/api/networth':
                 return self.out(networth(c))
-            elif u.path in ('/api/budget', '/api/balance', '/api/rule', '/api/goal', '/api/rec'):
+            elif u.path == '/api/budget':
+                month = q.get('month', [datetime.date.today().strftime('%Y-%m')])[0]
+                if not valid_month(month):
+                    return self.out({'error': 'Mes inválido.'}, status=400)
+                return self.out(effective_budgets(c, month))
+            elif u.path in ('/api/balance', '/api/rule', '/api/goal', '/api/rec'):
                 r = c.execute(f"SELECT * FROM {u.path[5:]} ORDER BY 1").fetchall()
             else:
                 return self.out([])
@@ -369,9 +435,10 @@ class H(BaseHTTPRequestHandler):
                 except sqlite3.OperationalError:
                     pass
             elif p == '/api/budget':
-                c.execute("DELETE FROM budget WHERE category=?", (b['category'],))
-                if b['amount'] > 0:
-                    c.execute("INSERT INTO budget VALUES(?,?)", (b['category'], b['amount']))
+                try:
+                    save_budget(c, b)
+                except ValueError as exc:
+                    return self.out({'error': str(exc)}, status=400)
             elif p == '/api/balance':
                 c.execute("INSERT INTO balance(date,account,amount,created) VALUES(?,?,?,?)", (b['date'], b['account'], b['amount'], now()))
             elif p == '/api/rule':
