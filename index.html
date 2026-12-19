@@ -44,8 +44,8 @@ h3{margin:18px 0 8px}
 
 <section id="m" hidden>
  <div class="card row">
-  <input id="fd" type="date"><select id="fk"><option>gasto</option><option>ingreso</option><option>ahorro</option></select>
-  <input id="fc" list="dl" placeholder="Categoría"><input id="fn" placeholder="Concepto" size="24"><input id="ft" placeholder="Etiquetas (coma)" size="14"><input id="fx" list="da" value="" size="7" title="Cuenta de la que se descuenta (vacío = no afecta al patrimonio)"><datalist id="da"></datalist>
+  <input id="fd" type="date"><select id="fk" onchange="movementAccounts()"><option>gasto</option><option>ingreso</option><option>ahorro</option></select>
+  <input id="fc" list="dl" placeholder="Categoría"><input id="fn" placeholder="Concepto" size="24"><input id="ft" placeholder="Etiquetas (coma)" size="14"><input id="fx" list="da" value="" size="7" required placeholder="Cuenta" aria-label="Cuenta"><input id="fy" list="da" placeholder="Cuenta destino" aria-label="Cuenta destino" hidden><datalist id="da"></datalist><span id="txerror" role="alert"></span>
   <input id="fa" placeholder="Importe" size="9" onkeydown="if(event.key=='Enter')add()">
   <button class="b" onclick="add()">Añadir</button><datalist id="dl"></datalist>
  </div>
@@ -78,7 +78,7 @@ h3{margin:18px 0 8px}
  <div class="card row"><button class="b" onclick="wipe('imports')">Borrar lo importado</button><button class="b" onclick="wipe('all')" style="background:var(--out)">Borrar todo</button><span class="mu">«Lo importado» son los datos que vinieron de Excel; los fijos y lo escrito a mano se conservan.</span></div>
  <h3>Gastos e ingresos fijos</h3>
  <div class="card"><p class="mu">Se crean solos cada mes desde el mes indicado. Al borrar uno se quitan también sus movimientos de este mes en adelante. «Destino» (solo ahorro) es la cuenta que recibe el dinero.</p>
-  <div class="row"><select id="rk"><option>gasto</option><option>ingreso</option><option>ahorro</option></select><input id="rg" list="dl" placeholder="Categoría"><input id="rn" placeholder="Concepto" size="22"><input id="ra" placeholder="Importe" size="8"><input id="rd" type="number" min="1" max="31" value="1" style="width:64px" title="Día del mes"><input id="rx" list="da" value="" size="7" title="Cuenta"><input id="ry" list="da" placeholder="Destino" size="9"><input id="rs" type="month" title="Desde"><button class="b" onclick="addRec()">Añadir</button></div><div id="rl"></div></div>
+  <div class="row"><select id="rk" onchange="recurringAccounts()"><option>gasto</option><option>ingreso</option><option>ahorro</option></select><input id="rg" list="dl" placeholder="Categoría"><input id="rn" placeholder="Concepto" size="22"><input id="ra" placeholder="Importe" size="8"><input id="rd" type="number" min="1" max="31" value="1" style="width:64px" title="Día del mes"><input id="rx" list="da" value="" size="7" title="Cuenta"><input id="ry" hidden list="da" placeholder="Destino" size="9"><input id="rs" type="month" title="Desde"><button class="b" onclick="addRec()">Añadir</button></div><span id="recerror" role="alert"></span><div id="rl"></div></div>
  <h3>Reglas automáticas</h3>
  <div class="card"><p class="mu">Al añadir un movimiento sin categoría, si el concepto contiene el texto, se asignan la categoría y las etiquetas.</p>
   <div class="row"><input id="rp" placeholder="Concepto contiene…"><input id="rc" list="dl" placeholder="Categoría"><input id="rt" placeholder="Etiquetas (coma)"><button class="b" onclick="addRule()">Añadir regla</button><button class="b" onclick="applyRules()">Aplicar a lo existente</button></div><div id="rr"></div></div>
@@ -122,9 +122,11 @@ async function cats(){const c=await api('cats');$('#dl').innerHTML=c.map(x=>`<op
  $('#cs').innerHTML=c.map(x=>`<option>${esc(x)}</option>`).join('');}
 async function list(){const tg=$('#tf').value,r=await api(tg?'tx?tag='+encodeURIComponent(tg):'tx?month='+$('#mon').value);cats();tagsel();
  $('#tot').textContent=`${r.length} movimientos · gastos ${eur(r.filter(x=>x.kind=='gasto').reduce((s,x)=>s+x.amount,0))}`;
- $('#tb').innerHTML=r.map(x=>`<tr><td>${x.date}<td>${x.kind}<td>${esc(x.category)}<td>${esc(x.concept)} <small>${esc(x.tags||'')}${x.account?' · '+esc(x.account):''}</small><td class="${x.kind=='ingreso'?'pos':x.kind=='gasto'?'neg':''}">${eur(x.amount)}<td><button onclick="del(${x.id})" title="Eliminar">✕</button></tr>`).join('')||'<tr><td class="mu">Sin movimientos este mes.</tr>';}
-async function add(){const b={date:$('#fd').value,kind:$('#fk').value,category:$('#fc').value.trim(),account:$('#fx').value.trim(),tags:$('#ft').value.replace(/\s*,\s*/g,',').trim(),concept:$('#fn').value.trim(),amount:parseFloat($('#fa').value.replace(',','.'))};
- if(!(b.amount>0))return;await api('tx',J('POST',b));$('#fn').value=$('#fa').value=$('#ft').value='';$('#mon').value=b.date.slice(0,7);list();}
+ $('#tb').innerHTML=r.map(x=>`<tr><td>${x.date}<td>${x.kind}<td>${esc(x.category)}<td>${esc(x.concept)} <small>${esc(x.tags||'')}${x.kind==='ahorro'?' · '+esc(x.account||'Sin origen')+' → '+esc(x.dest||'Sin destino'):x.account?' · '+esc(x.account):''}</small><td class="${x.kind=='ingreso'?'pos':x.kind=='gasto'?'neg':''}">${eur(x.amount)}<td><button onclick="del(${x.id})" title="Eliminar">✕</button></tr>`).join('')||'<tr><td class="mu">Sin movimientos este mes.</tr>';}
+function movementAccounts(){const transfer=$('#fk').value==='ahorro';$('#fy').hidden=!transfer;$('#fy').required=transfer;$('#fx').placeholder=$('#fk').value==='ingreso'?'Cuenta destino':'Cuenta origen';}
+function accountError(b){return !b.account?'Indica una cuenta.':b.kind==='ahorro'&&(!b.dest||b.account.toLowerCase()===b.dest.toLowerCase())?'Indica dos cuentas diferentes.':'';}
+async function add(){const b={date:$('#fd').value,kind:$('#fk').value,category:$('#fc').value.trim(),account:$('#fx').value.trim(),dest:$('#fk').value==='ahorro'?$('#fy').value.trim():'',tags:$('#ft').value.replace(/\s*,\s*/g,',').trim(),concept:$('#fn').value.trim(),amount:parseFloat($('#fa').value.replace(',','.'))};
+ const error=accountError(b);$('#txerror').textContent=error;if(error||!(b.amount>0))return;const result=await api('tx',J('POST',b));if(result.error){$('#txerror').textContent=result.error;return;}$('#fn').value=$('#fa').value=$('#ft').value='';$('#mon').value=b.date.slice(0,7);list();}
 async function del(id){await api('tx/'+id,{method:'DELETE'});list();}
 async function upload(){const f=$('#file').files[0];if(!f){$('#res').textContent='Elige un archivo .xlsx.';return}
  const u=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));
@@ -135,7 +137,7 @@ async function wipe(scope){if(!confirm(scope=='all'?'¿Borrar TODOS los movimien
 async function ren(){const n=$('#nw').value.trim();if(!n)return;await api('rename',J('POST',{old:$('#cs').value,new:n}));$('#nw').value='';cats();}
 const Q=(p,b)=>api(p,J('POST',b)),D=(t,id)=>api(t+'/'+id,{method:'DELETE'});
 const X=(t,f)=>`<button onclick="${f}" title="Eliminar" style="border:0;background:none;color:var(--mu);cursor:pointer">✕</button>`;
-async function accsel(){const a=[...new Set((await api('balance')).map(b=>b.account))];$('#da').innerHTML=a.map(x=>`<option value="${esc(x)}">`).join('')}
+async function accsel(){const [balances,worth]=await Promise.all([api('balance'),api('networth')]);const a=[...new Set([...balances.map(b=>b.account),...Object.keys(worth.accounts)])];$('#da').innerHTML=a.map(x=>`<option value="${esc(x)}">`).join('')}
 async function tagsel(){accsel();const t=await api('tags'),c=$('#tf').value;$('#tf').innerHTML='<option value="">Todas las etiquetas</option>'+t.map(x=>`<option>${esc(x)}</option>`).join('');$('#tf').value=c;}
 let CATS=[];
 async function budget(){const [S2,B]=await Promise.all([api('summary'),api('budget')]);
@@ -149,9 +151,27 @@ async function patri(){const [N,R]=await Promise.all([api('networth'),api('balan
  const tot=ds.map((_,i)=>ac.reduce((s,a)=>s+N.accounts[a][i],0));
  const lk=(N.locked||[]).filter(a=>ac.includes(a)),L=ds.map((_,i)=>lk.reduce((s,a)=>s+N.accounts[a][i],0)),k=(t,v)=>`<div class="card"><small>${t}</small><b>${eur(v)}</b></div>`;
  $('#pk').innerHTML=ds.length?k('Patrimonio total a '+ds.at(-1),tot.at(-1))+(lk.length?k('Disponible',tot.at(-1)-L.at(-1))+k('No disponible',L.at(-1)):'')+(ds.length>1?k('Variación desde '+ds[0],tot.at(-1)-tot[0]):''):'';
- $('#pa').innerHTML='<b>Saldo actual por cuenta</b><table>'+ac.map(a=>`<tr><td>${esc(a)}<td>${eur(N.accounts[a].at(-1))}</tr>`).join('')+'</table><p class="mu">Último saldo guardado más los movimientos posteriores con esa cuenta.</p>';ACS=ac;$('#pf').innerHTML=ac.length?'<span class="mu">Cuentas cuyo dinero no puedes usar:</span>'+ac.map((a,i)=>`<label><input type="checkbox" ${lk.includes(a)?'checked':''} onchange="lockAcct(${i},this.checked)"> ${esc(a)}</label>`).join(''):'';
+ $('#pa').innerHTML='<b>Saldo actual por cuenta</b><table>'+ac.map(a=>`<tr><td>${esc(a)}<td>${eur(N.accounts[a].at(-1))}</tr>`).join('')+'</table><p class="mu">Saldo calculado a partir de los movimientos y los saldos registrados.</p>';const pending=await api('unassigned');if(pending.tx.length||pending.rec.length)$('#pa').insertAdjacentHTML('beforeend',`<p role="alert">${pending.tx.length} movimientos y ${pending.rec.length} recurrentes pendientes de asignar. Los movimientos sin cuenta no se incluyen en el patrimonio.</p><button class="b" onclick="showAssignments()">Asignar cuentas pendientes</button><div id="assignmentPanel"></div>`);ACS=ac;$('#pf').innerHTML=ac.length?'<span class="mu">Cuentas cuyo dinero no puedes usar:</span>'+ac.map((a,i)=>`<label><input type="checkbox" ${lk.includes(a)?'checked':''} onchange="lockAcct(${i},this.checked)"> ${esc(a)}</label>`).join(''):'';
  mk('c5','bar',{labels:ds,datasets:ac.map((a,i)=>({label:a,data:N.accounts[a],backgroundColor:PAL[i%PAL.length]}))},{scales:{x:{stacked:true},y:{stacked:true}}});
  $('#pl').innerHTML=R.slice().sort((a,b)=>a.date<b.date?1:-1).map(x=>`<tr><td>${x.date}<td>${esc(x.account)}<td>${eur(x.amount)}<td>${X('',`D('balance',${x.id}).then(patri)`)}</tr>`).join('')||'<tr><td class="mu">Guarda un saldo por cuenta o importa la hoja «Saldo total».</tr>';}
+async function showAssignments(){
+ const data=await api('unassigned'),panel=$('#assignmentPanel');
+ panel.innerHTML=['tx','rec'].map(table=>{
+ const rows=data[table];
+ return '<div class="card"><b>'+(table==='tx'?'Movimientos':'Recurrentes')+'</b>'+
+ (rows.length?rows.map(r=>`<label style="display:block"><input type="checkbox" data-assign="${table}" value="${r.id}"> ${esc(r.date||r.start||'')} · ${esc(r.kind)} · ${esc(r.concept||r.category||'')} · ${eur(r.amount)} · ${esc(r.account||'Sin cuenta')}${r.dest?' → '+esc(r.dest):''}</label>`).join('')+
+ `<div class="row"><input id="assign-${table}-account" list="da" placeholder="Cuenta" aria-label="Cuenta"><input id="assign-${table}-dest" list="da" placeholder="Destino (transferencias)" aria-label="Cuenta destino"><button onclick="assignSelected('${table}')">Asignar seleccionados</button></div><p id="assign-${table}-error" role="alert"></p>`:'<p>Sin registros pendientes.</p>')+'</div>';
+ }).join('');
+ await accsel();
+}
+async function assignSelected(table){
+ const ids=Array.from(document.querySelectorAll('input[data-assign="'+table+'"]:checked'),el=>Number(el.value));
+ const account=$('#assign-'+table+'-account').value.trim(),dest=$('#assign-'+table+'-dest').value.trim(),error=$('#assign-'+table+'-error');
+ if(!ids.length||!account){error.textContent='Selecciona registros e indica una cuenta.';return;}
+ const result=await api('assign_accounts',J('POST',{table,ids,account,dest}));
+ if(result.error){error.textContent=result.error;return;}
+ await patri();if($('#assignmentPanel'))await showAssignments();
+}
 let ACS=[];async function lockAcct(i,v){await Q('acct',{name:ACS[i],locked:v?1:0});patri();}
 async function addBal(){const b={date:$('#bd').value,account:$('#ba').value.trim(),amount:parseFloat($('#bv').value.replace(',','.'))};if(!b.account||isNaN(b.amount))return;await Q('balance',b);$('#bv').value='';patri();}
 async function goals(){const G=await api('goal');
@@ -164,12 +184,13 @@ function settings(){cats();rules();recs();}
 async function rules(){const R=await api('rule');$('#rr').innerHTML=R.map(r=>`<div class="row" style="margin:4px 0">«${esc(r.pattern)}» → <b>${esc(r.category||'—')}</b> <small>${esc(r.tags||'')}</small>${X('',`D('rule',${r.id}).then(rules)`)}</div>`).join('');}
 async function addRule(){const b={pattern:$('#rp').value.trim(),category:$('#rc').value.trim(),tags:$('#rt').value.replace(/\s*,\s*/g,',').trim()};if(!b.pattern||(!b.category&&!b.tags))return;await Q('rule',b);$('#rp').value=$('#rc').value=$('#rt').value='';rules();}
 async function applyRules(){const r=await Q('apply_rules',{});$('#res').textContent=`Reglas aplicadas a ${r.n} movimientos.`;}
-async function recs(){accsel();const R=await api('rec');
+function recurringAccounts(){const kind=$('#rk').value;$('#ry').hidden=kind!=='ahorro';$('#ry').required=kind==='ahorro';$('#rx').required=true;$('#rx').placeholder=kind==='ingreso'?'Cuenta destino':'Cuenta origen';}
+async function recs(){recurringAccounts();accsel();const R=await api('rec');
  if(!$('#rs').value){const n=new Date();n.setMonth(n.getMonth()+1,1);$('#rs').value=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')}
  const t=k=>R.filter(r=>r.kind==k).reduce((s,r)=>s+r.amount,0);
  $('#rl').innerHTML=R.map(r=>`<div class="row" style="margin:4px 0"><b>${esc(r.concept)}</b> ${eur(r.amount)} <small>${r.kind} · ${esc(r.category)} · día ${r.day} · ${esc(r.account||'sin cuenta')}${r.dest?' → '+esc(r.dest):''} · desde ${r.start}</small>${X('',`D('rec',${r.id}).then(recs)`)}</div>`).join('')
   +(R.length?`<p class="mu">Al mes: ingresos ${eur(t('ingreso'))} · gastos ${eur(t('gasto'))} · ahorro ${eur(t('ahorro'))}</p>`:'');}
-async function addRec(){const b={kind:$('#rk').value,category:$('#rg').value.trim()||'Sin categoría',concept:$('#rn').value.trim(),amount:parseFloat($('#ra').value.replace(',','.')),day:parseInt($('#rd').value)||1,account:$('#rx').value.trim(),dest:$('#ry').value.trim(),start:$('#rs').value};
- if(!b.concept||!(b.amount>0))return;await Q('rec',b);$('#rn').value=$('#ra').value=$('#ry').value='';recs();}
-tab('d');
+async function addRec(){const b={kind:$('#rk').value,category:$('#rg').value.trim()||'Sin categoría',concept:$('#rn').value.trim(),amount:parseFloat($('#ra').value.replace(',','.')),day:parseInt($('#rd').value)||1,account:$('#rx').value.trim(),dest:$('#rk').value==='ahorro'?$('#ry').value.trim():'',start:$('#rs').value};
+ const error=accountError(b);if(error){$('#recerror').textContent=error;return;}if(!b.concept||!(b.amount>0))return;const result=await Q('rec',b);if(result?.error){$('#recerror').textContent=result.error;return;}$('#recerror').textContent='';$('#rn').value=$('#ra').value=$('#ry').value='';recs();}
+movementAccounts();tab('d');
 </script></body></html>

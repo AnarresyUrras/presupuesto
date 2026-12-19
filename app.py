@@ -1,5 +1,5 @@
 from contextlib import contextmanager
-import sqlite3, json, re, io, base64, os, subprocess, webbrowser, datetime, calendar
+import sqlite3, json, re, io, base64, os, subprocess, webbrowser, datetime, calendar, math
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -21,7 +21,7 @@ def db():
 
 
 def now():
-    return datetime.datetime.now().isoformat(timespec='seconds')
+    return datetime.datetime.now().isoformat(timespec='microseconds')
 
 
 def next_month():
@@ -33,6 +33,8 @@ def generate(c):
     """Crea los movimientos fijos que falten, de cada mes desde su inicio hasta el mes actual."""
     cur = datetime.date.today().strftime('%Y-%m')
     for r in c.execute("SELECT * FROM rec").fetchall():
+        if not assigned(r['kind'], r['account'], r['dest']):
+            continue
         y, m = map(int, r['start'].split('-'))
         while f'{y}-{m:02d}' <= cur:
             ym = f'{y}-{m:02d}'
@@ -46,49 +48,77 @@ def generate(c):
     c.commit()
 
 
+def assigned(kind, account, dest):
+    """Return whether a transaction has all required account assignments."""
+    if not isinstance(account, str) or (dest is not None and not isinstance(dest, str)):
+        return False
+    a = account.strip().lower()
+    d = (dest or '').strip().lower()
+    return bool(a and (kind in ('ingreso', 'gasto') or
+                       (kind == 'ahorro' and d and a != d)))
+
+
+def valid_date(value):
+    try:
+        return isinstance(value, str) and datetime.date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
+def valid_amount(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
 def networth(c):
-    """Último saldo guardado de cada cuenta + movimientos con cuenta posteriores a ese saldo."""
+    """Reconcile each account against its latest snapshot, or start at zero."""
     today = datetime.date.today().isoformat()
-    snaps = c.execute("SELECT date,account,amount,created FROM balance ORDER BY date, id").fetchall()
-    if not snaps:
-        return {'dates': [], 'accounts': {}}
+    snaps = c.execute("SELECT * FROM balance WHERE date<=? ORDER BY date,id", (today,)).fetchall()
+    rows = c.execute("SELECT * FROM tx WHERE date<=? ORDER BY date,id", (today,)).fetchall()
+    txs = [t for t in rows if assigned(t['kind'], t['account'], t['dest'])]
     accts = {}
     for sn in snaps:
-        accts.setdefault(sn['account'].strip().lower(), sn['account'].strip())
-    first = snaps[0]['date']
-    dates = {sn['date'] for sn in snaps} | {today}
-    y, m = int(first[:4]), int(first[5:7])
+        name = (sn['account'] or '').strip()
+        if name:
+            accts.setdefault(name.lower(), name)
+    for t in txs:
+        for name in (t['account'], t['dest'] if t['kind'] == 'ahorro' else ''):
+            if name and name.strip():
+                accts.setdefault(name.strip().lower(), name.strip())
+    dates = {today} | {s['date'] for s in snaps} | {t['date'] for t in txs}
+    first = min(dates)
+    y, m = map(int, first[:7].split('-'))
     while f'{y}-{m:02d}' <= today[:7]:
-        e = f'{y}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}'
-        if first <= e <= today:
-            dates.add(e)
+        end = f'{y}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}'
+        if first <= end <= today:
+            dates.add(end)
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
-    dates = sorted(d for d in dates if d >= first)
-    txs = c.execute("SELECT date,kind,amount,created,lower(trim(account)) a,lower(trim(dest)) d FROM tx "
-                    "WHERE account<>'' OR dest<>''").fetchall()
+    dates = sorted(dates)
     out = {}
     for k, name in accts.items():
-        ss = [x for x in snaps if x['account'].strip().lower() == k]
+        ss = [s for s in snaps if (s['account'] or '').strip().lower() == k]
         vals = []
         for d in dates:
-            prev = [x for x in ss if x['date'] <= d]
-            if not prev:
-                vals.append(0)
-                continue
-            v = prev[-1]['amount']
+            prev = [s for s in ss if s['date'] <= d]
+            snapshot = prev[-1] if prev else None
+            value = snapshot['amount'] if snapshot else 0
             for t in txs:
-                s0 = prev[-1]
-                after = t['date'] > s0['date'] or (t['date'] == s0['date'] and
-                                                   (t['created'] or '') > (s0['created'] or ''))
-                if after and t['date'] <= d:
-                    if t['a'] == k:
-                        v += t['amount'] if t['kind'] == 'ingreso' else -t['amount']
-                    if t['d'] == k and t['kind'] == 'ahorro':
-                        v += t['amount']
-            vals.append(round(v, 2))
+                if t['date'] > d:
+                    continue
+                if snapshot and (t['date'] < snapshot['date'] or
+                                 (t['date'] == snapshot['date'] and
+                                  (not snapshot['created'] or not t['created'] or
+                                   t['created'] <= snapshot['created']))):
+                    continue
+                if t['account'].strip().lower() == k:
+                    value += t['amount'] if t['kind'] == 'ingreso' else -t['amount']
+                if t['kind'] == 'ahorro' and t['dest'].strip().lower() == k:
+                    value += t['amount']
+            vals.append(round(value, 2))
         out[name] = vals
-    lk = {r['name'] for r in c.execute("SELECT name FROM acct WHERE locked=1").fetchall()}
-    return {'dates': dates, 'accounts': out, 'locked': [n for k, n in accts.items() if k in lk]}
+    locked = {r['name'].strip().lower() for r in c.execute("SELECT name FROM acct WHERE locked=1")}
+    return {'dates': dates, 'accounts': out,
+            'locked': [name for k, name in accts.items() if k in locked],
+            'unassigned_count': len(rows) - len(txs)}
 
 
 def init():
@@ -141,7 +171,8 @@ def sdate(v):
         return v.strftime('%Y-%m-%d')
     m = re.fullmatch(r'(\d{1,2})\s*/\s*([A-Za-z]{3})\w*\s*/\s*(\d{4})', str(v or '').strip())
     if m and m[2].lower() in MES:
-        return f'{m[3]}-{MES[m[2].lower()]:02d}-{int(m[1]):02d}'
+        value = f'{m[3]}-{MES[m[2].lower()]:02d}-{int(m[1]):02d}'
+        return value if valid_date(value) else None
 
 
 def parse_saldo(data):
@@ -214,9 +245,9 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def out(self, o, ct='application/json'):
+    def out(self, o, ct='application/json', status=200):
         b = o if isinstance(o, bytes) else json.dumps(o).encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header('Content-Type', ct)
         self.send_header('Content-Length', str(len(b)))
         self.end_headers()
@@ -249,6 +280,10 @@ class H(BaseHTTPRequestHandler):
             elif u.path == '/api/tags':
                 ts = {t for x in c.execute("SELECT tags FROM tx WHERE tags<>''").fetchall() for t in x[0].split(',') if t}
                 return self.out(sorted(ts))
+            elif u.path == '/api/unassigned':
+                return self.out({table: [dict(row) for row in c.execute(f'SELECT * FROM {table} ORDER BY id')
+                                         if not assigned(row['kind'], row['account'], row['dest'])]
+                                 for table in ('tx', 'rec')})
             elif u.path == '/api/networth':
                 return self.out(networth(c))
             elif u.path in ('/api/budget', '/api/balance', '/api/rule', '/api/goal', '/api/rec'):
@@ -258,12 +293,56 @@ class H(BaseHTTPRequestHandler):
             self.out([dict(x) for x in r])
 
     def do_POST(self):
-        p, b = self.path, self.body()
+        p = self.path
+        try:
+            b = self.body()
+        except (ValueError, UnicodeError):
+            return self.out({'error': 'Datos inválidos.'}, status=400)
+        if not isinstance(b, dict):
+            return self.out({'error': 'Datos inválidos.'}, status=400)
+        if p in ('/api/tx', '/api/balance', '/api/rec'):
+            valid = valid_amount(b.get('amount'))
+            if p != '/api/rec':
+                valid = valid and valid_date(b.get('date'))
+            if p == '/api/balance':
+                valid = valid and isinstance(b.get('account'), str) and bool(b['account'].strip())
+            else:
+                valid = valid and all(isinstance(b.get(k), str) for k in ('category', 'concept'))
+            if p == '/api/tx':
+                valid = valid and isinstance(b.get('tags', ''), str)
+            if p == '/api/rec':
+                start = b.get('start') or next_month()
+                valid = valid and isinstance(start, str) and valid_date(start + '-01') and type(b.get('day')) is int and 1 <= b['day'] <= 31
+            if not valid:
+                return self.out({'error': 'Fecha o datos inválidos.'}, status=400)
         with db() as c:
+            if p in ('/api/tx', '/api/rec'):
+                if not assigned(b.get('kind'), b.get('account'), b.get('dest')):
+                    return self.out({'error': 'Selecciona las cuentas requeridas.'}, status=400)
+                b['account'] = b['account'].strip()
+                b['dest'] = (b.get('dest') or '').strip() if b['kind'] == 'ahorro' else ''
             if p == '/api/tx':
                 cg, tg = apply_rules(c, b['concept'], b['category'].strip(), b.get('tags', ''))
-                c.execute("INSERT INTO tx(date,kind,category,concept,amount,tags,account,created) VALUES(?,?,?,?,?,?,?,?)",
-                          (b['date'], b['kind'], cg, b['concept'], b['amount'], tg, b.get('account', ''), now()))
+                c.execute("INSERT INTO tx(date,kind,category,concept,amount,tags,account,dest,created) VALUES(?,?,?,?,?,?,?,?,?)",
+                          (b['date'], b['kind'], cg, b['concept'], b['amount'], tg, b['account'], b['dest'], now()))
+            elif p == '/api/assign_accounts':
+                table = b.get('table')
+                ids = b.get('ids')
+                account = b.get('account')
+                dest = b.get('dest')
+                if (table not in ('tx', 'rec') or not isinstance(ids, list) or not ids
+                        or any(type(i) is not int for i in ids)
+                        or not isinstance(account, str) or not isinstance(dest, str)):
+                    return self.out({'error': 'Selección inválida.'}, status=400)
+                rows = [c.execute(f'SELECT * FROM {table} WHERE id=?', (i,)).fetchone()
+                        for i in dict.fromkeys(ids)]
+                if any(row is None or assigned(row['kind'], row['account'], row['dest'])
+                       or not assigned(row['kind'], account, dest) for row in rows):
+                    return self.out({'error': 'Revisa las cuentas y los movimientos seleccionados.'}, status=400)
+                for row in rows:
+                    c.execute(f'UPDATE {table} SET account=?, dest=? WHERE id=?',
+                              (account.strip(), dest.strip() if row['kind'] == 'ahorro' else '', row['id']))
+                return self.out({'ok': 1, 'updated': len(rows)})
             elif p == '/api/import':
                 try:
                     raw = base64.b64decode(b['data'])
