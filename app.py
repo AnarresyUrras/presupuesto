@@ -1,5 +1,5 @@
 from contextlib import contextmanager
-import sqlite3, json, re, io, base64, os, subprocess, webbrowser, datetime, calendar
+import sqlite3, json, re, io, base64, os, subprocess, webbrowser, datetime, calendar, math
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -21,7 +21,7 @@ def db():
 
 
 def now():
-    return datetime.datetime.now().isoformat(timespec='seconds')
+    return datetime.datetime.now().isoformat(timespec='microseconds')
 
 
 def next_month():
@@ -50,10 +50,23 @@ def generate(c):
 
 def assigned(kind, account, dest):
     """Return whether a transaction has all required account assignments."""
-    a = (account or '').strip().lower()
+    if not isinstance(account, str) or (dest is not None and not isinstance(dest, str)):
+        return False
+    a = account.strip().lower()
     d = (dest or '').strip().lower()
     return bool(a and (kind in ('ingreso', 'gasto') or
                        (kind == 'ahorro' and d and a != d)))
+
+
+def valid_date(value):
+    try:
+        return isinstance(value, str) and datetime.date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
+def valid_amount(value):
+    return type(value) in (int, float) and math.isfinite(value)
 
 
 def networth(c):
@@ -91,7 +104,10 @@ def networth(c):
             for t in txs:
                 if t['date'] > d:
                     continue
-                if snapshot and (t['date'], t['created'] or '') <= (snapshot['date'], snapshot['created'] or ''):
+                if snapshot and (t['date'] < snapshot['date'] or
+                                 (t['date'] == snapshot['date'] and
+                                  (not snapshot['created'] or not t['created'] or
+                                   t['created'] <= snapshot['created']))):
                     continue
                 if t['account'].strip().lower() == k:
                     value += t['amount'] if t['kind'] == 'ingreso' else -t['amount']
@@ -155,7 +171,8 @@ def sdate(v):
         return v.strftime('%Y-%m-%d')
     m = re.fullmatch(r'(\d{1,2})\s*/\s*([A-Za-z]{3})\w*\s*/\s*(\d{4})', str(v or '').strip())
     if m and m[2].lower() in MES:
-        return f'{m[3]}-{MES[m[2].lower()]:02d}-{int(m[1]):02d}'
+        value = f'{m[3]}-{MES[m[2].lower()]:02d}-{int(m[1]):02d}'
+        return value if valid_date(value) else None
 
 
 def parse_saldo(data):
@@ -276,7 +293,28 @@ class H(BaseHTTPRequestHandler):
             self.out([dict(x) for x in r])
 
     def do_POST(self):
-        p, b = self.path, self.body()
+        p = self.path
+        try:
+            b = self.body()
+        except (ValueError, UnicodeError):
+            return self.out({'error': 'Datos inválidos.'}, status=400)
+        if not isinstance(b, dict):
+            return self.out({'error': 'Datos inválidos.'}, status=400)
+        if p in ('/api/tx', '/api/balance', '/api/rec'):
+            valid = valid_amount(b.get('amount'))
+            if p != '/api/rec':
+                valid = valid and valid_date(b.get('date'))
+            if p == '/api/balance':
+                valid = valid and isinstance(b.get('account'), str) and bool(b['account'].strip())
+            else:
+                valid = valid and all(isinstance(b.get(k), str) for k in ('category', 'concept'))
+            if p == '/api/tx':
+                valid = valid and isinstance(b.get('tags', ''), str)
+            if p == '/api/rec':
+                start = b.get('start') or next_month()
+                valid = valid and isinstance(start, str) and valid_date(start + '-01') and type(b.get('day')) is int and 1 <= b['day'] <= 31
+            if not valid:
+                return self.out({'error': 'Fecha o datos inválidos.'}, status=400)
         with db() as c:
             if p in ('/api/tx', '/api/rec'):
                 if not assigned(b.get('kind'), b.get('account'), b.get('dest')):
