@@ -1,4 +1,6 @@
 """Financial isolation tests through the opt-in WSGI entry point."""
+import base64
+import datetime
 import io
 import json
 from pathlib import Path
@@ -7,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from invitations import InvitationStore
+from openpyxl import Workbook
 from wsgi import application
 
 
@@ -91,3 +94,49 @@ class CloudFinancialTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/", self.personal[0])[0], 503)
         self.assertEqual(self.request("POST", "/api/unknown", self.personal[0], body={})[0], 503)
         self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())
+
+    def test_import_replacement_is_space_local(self):
+        def workbook(amount):
+            book = Workbook()
+            sheet = book.active
+            sheet.title = "2026"
+            sheet.append(["INCOME"])
+            sheet.append(["Salary", amount])
+            stream = io.BytesIO()
+            book.save(stream)
+            book.close()
+            return {"data": base64.b64encode(stream.getvalue()).decode("ascii")}
+
+        for user, amount in enumerate((100, 200)):
+            status, response = self.request("POST", "/api/import", self.personal[user],
+                                            user, workbook(amount))
+            self.assertEqual(status, 200, response)
+            self.assertEqual(response["n"], 1)
+        status, response = self.request("POST", "/api/import", self.personal[0],
+                                        body=workbook(300))
+        self.assertEqual(status, 200, response)
+        self.assertEqual(response["n"], 1)
+        for user, amount in enumerate((300, 200)):
+            status, rows = self.request("GET", "/api/summary", self.personal[user], user)
+            self.assertEqual(status, 200)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["t"], amount)
+
+    def test_recurring_generation_and_deletion_are_space_local(self):
+        month = datetime.date.today().strftime("%Y-%m")
+        for user, amount in enumerate((100, 200)):
+            body = {"kind": "ingreso", "category": "Test", "concept": "Recurring",
+                    "amount": amount, "account": "cash", "dest": "", "day": 1,
+                    "start": month}
+            status, response = self.request("POST", "/api/rec", self.personal[user], user, body)
+            self.assertEqual(status, 200, response)
+        for user, amount in enumerate((100, 200)):
+            for _ in range(2):
+                status, rows = self.request("GET", "/api/summary", self.personal[user], user)
+                self.assertEqual(status, 200)
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["t"], amount)
+        self.assertEqual(self.request("DELETE", "/api/rec/1", self.personal[1])[0], 400)
+        self.assertEqual(self.request("DELETE", "/api/rec/1", self.personal[0])[0], 200)
+        self.assertEqual(self.request("GET", "/api/summary", self.personal[0])[1], [])
+        self.assertEqual(self.request("GET", "/api/summary", self.personal[1], 1)[1][0]["t"], 200)
