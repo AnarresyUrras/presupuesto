@@ -29,7 +29,7 @@ class AuthBrowserTests(unittest.TestCase):
                 return application(environ, start_response)
 
             with make_server("127.0.0.1", 0, loopback_app) as server:
-                origin = f"http://127.0.0.1:{server.server_port}"
+                origin = f"http://localhost:{server.server_port}"
                 # The application requires an HTTPS configured origin. Rewrite
                 # only the actual loopback origin in this test adapter.
                 def test_app(environ, start_response):
@@ -142,6 +142,7 @@ class AuthBrowserTests(unittest.TestCase):
                                     with login_page.expect_response(lambda response: response.url == origin + "/login" and response.request.method == "POST") as signed_in:
                                         login_page.locator("#submit").click()
                                     self.assertEqual(signed_in.value.status, 200)
+                                    self.assertTrue(any(cookie["name"] == "__Host-presupuesto" for cookie in context.cookies()), "Login did not establish the browser session cookie")
                                     login_page.wait_for_url(origin + "/")
                                     invite.locator("#refresh").click()
                                     expect(invite.locator("#accept")).to_be_enabled()
