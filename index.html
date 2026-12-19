@@ -230,9 +230,12 @@ table{font-size:14px}
 const $=s=>document.querySelector(s);
 const cloudMode=document.documentElement.dataset.cloud==='true';
 let cloudContext=null;
+let cloudSwitching=false,cloudPending=0;
 async function api(p,o){
  if(!cloudMode)return fetch('/api/'+p,o).then(r=>r.json());
- if(!cloudContext)throw Error('Sesión no inicializada');
+ if(!cloudContext||cloudSwitching)throw Error('Espacio no disponible');
+ cloudPending++;
+ try{
  const headers=new Headers(o?.headers);
  headers.set('X-Space-ID',String(cloudContext.space));
  headers.set('X-CSRF-Token',cloudContext.csrf);
@@ -241,12 +244,16 @@ async function api(p,o){
  const result=await response.json();
  if(!response.ok&&(!o?.method||o.method==='GET'))throw Error(result.error||'Acceso no disponible');
  return result;
+ }finally{cloudPending--;}
 }
 async function switchCloudSpace(){
  const selector=$('#cloudSpaceSelect'),error=$('#cloudSpaceError');
  const target=Number(selector.value);
- if(!cloudContext||target===cloudContext.space)return;
+ if(!cloudContext||cloudSwitching||target===cloudContext.space)return;
+ if(cloudPending||document.querySelector('dialog[open]')){selector.value=String(cloudContext.space);error.textContent='Espera a que terminen las operaciones y cierra los formularios.';error.hidden=false;return;}
+ cloudSwitching=true;
  selector.disabled=true;error.hidden=true;
+ document.querySelectorAll('main > section, nav').forEach(element=>element.inert=true);
  try{
   const response=await fetch('/api/spaces/active',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':cloudContext.csrf},body:JSON.stringify({space_id:target})});
   if(!response.ok)throw Error('No se pudo cambiar de espacio');
@@ -254,7 +261,7 @@ async function switchCloudSpace(){
   if(result.active_space_id!==target)throw Error('No se pudo confirmar el espacio');
   document.body.replaceChildren();
   location.reload();
- }catch(e){selector.value=String(cloudContext.space);selector.disabled=false;error.textContent=e.message;error.hidden=false;}
+ }catch(e){cloudSwitching=false;document.querySelectorAll('main > section, nav').forEach(element=>element.inert=false);selector.value=String(cloudContext.space);selector.disabled=false;error.textContent=e.message;error.hidden=false;}
 }
 async function initializeFinancialUi(){
  if(cloudMode){
