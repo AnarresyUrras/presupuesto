@@ -6,6 +6,7 @@ import sqlite3
 from auth import SESSION_SECONDS, new_token
 from users import normalize_email
 from account_tokens import AccountTokenStore
+from spaces import SpaceStore
 from account_mail import send_account_email
 from cloud_config import cloud_database_path
 
@@ -42,6 +43,15 @@ def _handle_auth(request, environ, method, path):
     csrf = session[1] if session else None
     if path == "/session" and method == "GET":
         return request.out({"authenticated": bool(csrf), "csrf": csrf})
+    if path == "/api/spaces" and method == "GET":
+        if not session:
+            return request.out({"error": "Authentication required"}, status=401)
+        spaces = SpaceStore(auth_path)
+        try:
+            active = spaces.active_space(token)
+            return request.out({"spaces": spaces.list_spaces(session[0]), "active_space_id": active})
+        except ValueError:
+            return request.out({"error": "Session unavailable"}, status=401)
     if method != "POST":
         return request.out({"error": "Method not allowed"}, status=405)
     origin = os.environ.get("PRESUPUESTO_ORIGIN")
@@ -58,6 +68,19 @@ def _handle_auth(request, environ, method, path):
             raise ValueError("Invalid body")
     except (ValueError, UnicodeError):
         return request.out({"error": "Invalid request"}, status=400)
+    if path in ("/api/spaces", "/api/spaces/active"):
+        supplied = environ.get("HTTP_X_CSRF_TOKEN", "")
+        if not csrf or not supplied.isascii() or not hmac.compare_digest(csrf, supplied):
+            return request.out({"error": "Invalid session or CSRF token"}, status=403)
+        spaces = SpaceStore(auth_path)
+        try:
+            if path == "/api/spaces":
+                space_id = spaces.create_shared_space_for_session(token, body.get("name"))
+                return request.out({"id": space_id}, status=201)
+            spaces.select_space(token, body.get("space_id"))
+            return request.out({"active_space_id": body["space_id"]})
+        except ValueError:
+            return request.out({"error": "Invalid space request"}, status=400)
     try:
         rate_email = normalize_email(body.get("email"))
     except ValueError:
