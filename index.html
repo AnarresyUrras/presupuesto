@@ -97,6 +97,9 @@ table{font-size:14px}
 .dashboard-link{background:none;border:0;color:var(--accent-text);font:inherit;font-weight:600;min-height:44px;cursor:pointer}
 .dashboard-quick{width:100%;margin-top:12px}
 #dashboardBudget .bar{margin:10px 0}
+.dashboard-budget-category{border-top:1px solid var(--bd);margin-top:14px;padding-top:12px}
+.dashboard-budget-category strong:first-child{min-width:0;overflow-wrap:anywhere}
+.dashboard-budget-category strong:last-child{white-space:nowrap}
 #budgetForm{position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;background:var(--bg);color:var(--fg);padding:16px;overflow:auto}
 .budget-fields,.budget-fields label,.budget-actions{display:grid;gap:12px}
 .budget-fields input,.budget-fields select{width:100%;min-width:0}
@@ -229,6 +232,11 @@ async function dash(){
  $('#dashboardBalance').innerHTML='<div class="dashboard-pair"><div><small>Balance mensual</small><strong id="dashboardNet" class="'+(balance<0?'neg':'pos')+'">'+signed(balance)+'</strong></div><div><small>Tasa de ahorro</small><strong id="dashboardRate">'+(I?Math.round(balance/I*100)+' %':'—')+'</strong></div></div>';
  const planned=B.reduce((s,b)=>s+b.amount,0),categories=new Set(B.map(b=>b.category)),spent=per.filter(r=>r.kind==='gasto'&&categories.has(r.category)).reduce((s,r)=>s+r.t,0),available=planned-spent;
  $('#dashboardBudget').innerHTML='<div class="movement-heading"><h2>Presupuesto</h2><button class="dashboard-link" onclick="dashboardBudgetOpen()">Ver ›</button></div>'+(planned?'<small>Disponible en categorías presupuestadas</small><strong class="dashboard-value '+(available<0?'neg':'pos')+'">'+eur(available)+'</strong><div class="bar"><i style="width:'+Math.min(100,Math.max(0,spent/planned*100))+'%;background:'+(available<0?'var(--out)':'var(--accent)')+'"></i></div><div class="dashboard-pair"><small>Presupuestado '+eur(planned)+'</small><small>Gastado '+eur(spent)+'</small></div>':'<p class="mu">Todavía no tienes presupuestos.</p><button class="b" onclick="dashboardBudgetOpen()">Crear presupuesto</button>');
+ if(B.length)$('#dashboardBudget').insertAdjacentHTML('beforeend',B.map(b=>{
+  const used=per.filter(r=>r.kind==='gasto'&&r.category===b.category).reduce((sum,r)=>sum+r.t,0),left=b.amount-used;
+  const percent=b.amount>0?Math.min(100,Math.max(0,used/b.amount*100)):used>0?100:0;
+  return '<div class="dashboard-budget-category"><div class="dashboard-pair"><strong>'+esc(b.category)+'</strong><strong class="'+(left<0?'neg':'pos')+'">'+eur(left)+'</strong></div><div class="bar"><i style="width:'+percent+'%;background:'+(left<0?'var(--out)':'var(--accent)')+'"></i></div><div class="dashboard-pair"><small>Presupuestado '+eur(b.amount)+'</small><small>Gastado '+eur(used)+'</small></div></div>';
+ }).join(''));
  $('#dashboardRecent').innerHTML=rows.length?'<div class="card movement-group">'+rows.slice(0,5).map(x=>`<button class="movement-item" onclick="dashboardMovements()"><span class="movement-icon ${movementColor(x)}" aria-hidden="true">${x.kind==='ahorro'?'↔':x.kind==='ingreso'?'↓':'↑'}</span><span class="movement-copy"><strong>${esc(x.concept||x.category||movementLabel(x))}</strong><small>${esc(x.category||movementLabel(x))} · ${esc(x.date)}</small></span><strong class="movement-amount ${movementColor(x)}">${movementAmount(x)}</strong></button>`).join('')+'</div>':'<div class="card movement-empty"><p class="mu">Sin movimientos este mes.</p></div>';
  const ys=[...new Set([LD().slice(0,4),...S.map(r=>String(r.y))])].sort().reverse(),c=$('#yy').value;$('#yy').innerHTML=ys.map(y=>'<option>'+esc(y)+'</option>').join('');$('#yy').value=ys.includes(c)?c:y;if($('#dashboardAnalytics').open)draw();
 }
