@@ -374,6 +374,8 @@ class H(BaseHTTPRequestHandler):
             '/icon.svg': ('icon.svg', 'image/svg+xml'),
             '/icon-192.png': ('icon-192.png', 'image/png'),
             '/icon-512.png': ('icon-512.png', 'image/png'),
+            '/screenshot-mobile.png': ('screenshot-mobile.png', 'image/png'),
+            '/screenshot-desktop.png': ('screenshot-desktop.png', 'image/png'),
             '/offline.html': ('offline.html', 'text/html; charset=utf-8'),
             '/sw.js': ('sw.js', 'application/javascript'),
         }
