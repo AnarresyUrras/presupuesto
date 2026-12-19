@@ -58,10 +58,15 @@ def _handle_auth(request, environ, method, path):
             raise ValueError("Invalid body")
     except (ValueError, UnicodeError):
         return request.out({"error": "Invalid request"}, status=400)
+    try:
+        rate_email = normalize_email(body.get("email"))
+    except ValueError:
+        rate_email = None
+    address = environ.get("REMOTE_ADDR") or "unknown"
     if path == "/register":
         if os.environ.get("PRESUPUESTO_REGISTRATION_ENABLED") != "true":
             return request.out({"error": "Registration unavailable"}, status=403)
-        if not store.reserve_login_attempt():
+        if not store.reserve_account_attempt(path, address, rate_email if path in ("/register", "/login", "/forgot", "/resend") else None):
             return request.out({"error": "Too many attempts"}, status=429)
         try:
             email = normalize_email(body.get("email"))
@@ -74,7 +79,7 @@ def _handle_auth(request, environ, method, path):
             return request.out({"error": "Mail delivery unavailable"}, status=503)
         return request.out({"verification_required": True}, status=201)
     if path in ("/forgot", "/resend"):
-        if not store.reserve_login_attempt():
+        if not store.reserve_account_attempt(path, address, rate_email if path in ("/register", "/login", "/forgot", "/resend") else None):
             return request.out({"error": "Too many attempts"}, status=429)
         purpose = "reset" if path == "/forgot" else "verify"
         try:
@@ -88,7 +93,7 @@ def _handle_auth(request, environ, method, path):
             pass
         return request.out({"accepted": True})
     if path in ("/verify", "/reset"):
-        if not store.reserve_login_attempt():
+        if not store.reserve_account_attempt(path, address, rate_email if path in ("/register", "/login", "/forgot", "/resend") else None):
             return request.out({"error": "Too many attempts"}, status=429)
         purpose = "verify" if path == "/verify" else "reset"
         try:
@@ -99,7 +104,7 @@ def _handle_auth(request, environ, method, path):
             return request.out({"error": "Invalid or expired request"}, status=400)
         return request.out({"completed": True})
     if path == "/login":
-        if not store.reserve_login_attempt():
+        if not store.reserve_account_attempt(path, address, rate_email if path in ("/register", "/login", "/forgot", "/resend") else None):
             return request.out({"error": "Too many attempts"}, status=429)
         credentials = store.login_session(body.get("email"), body.get("password"))
         if credentials is None:
