@@ -48,8 +48,7 @@ def _handle_auth(request, environ, method, path):
             return request.out({"error": "Authentication required"}, status=401)
         spaces = SpaceStore(auth_path)
         try:
-            active = spaces.active_space(token)
-            return request.out({"spaces": spaces.list_spaces(session[0]), "active_space_id": active})
+            return request.out(spaces.session_spaces(token))
         except ValueError:
             return request.out({"error": "Session unavailable"}, status=401)
     if method != "POST":
