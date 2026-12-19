@@ -21,6 +21,27 @@ class SpaceStore(UserStore):
                 space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE
             )""")
 
+            conn.execute("""CREATE TABLE IF NOT EXISTS space_members (
+                space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                PRIMARY KEY (space_id, user_id)
+            )""")
+            conn.execute("CREATE INDEX IF NOT EXISTS space_members_user ON space_members(user_id)")
+            conn.execute("""CREATE TRIGGER IF NOT EXISTS shared_members_only
+                BEFORE INSERT ON space_members
+                WHEN NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id
+                    AND kind = 'shared' AND owner_id <> NEW.user_id)
+                BEGIN SELECT RAISE(ABORT, 'Invalid membership'); END""")
+
+    @staticmethod
+    def _space_role(conn, user_id, space_id):
+        row = conn.execute("""SELECT CASE WHEN p.owner_id = ? THEN 'owner'
+                WHEN p.kind = 'shared' AND EXISTS (
+                    SELECT 1 FROM space_members m WHERE m.space_id = p.id AND m.user_id = ?
+                ) THEN 'member' END
+                FROM spaces p WHERE p.id = ?""", (user_id, user_id, space_id)).fetchone()
+        return row[0] if row else None
+
     @staticmethod
     def _require_verified(conn, user_id):
         if not conn.execute("SELECT 1 FROM users WHERE id = ? AND verified = 1",
