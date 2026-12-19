@@ -86,6 +86,8 @@ class AuthBrowserTests(unittest.TestCase):
                                 page.locator("#confirm").fill(new_password)
                                 page.locator("#submit").click()
                                 expect(page.locator("#status")).to_contain_text("Contraseña actualizada")
+                                # Open a fresh document rather than navigating only its fragment.
+                                page.goto("about:blank")
                                 page.goto(origin + "/reset#token=" + reset_token)
                                 page.locator("#password").fill(new_password)
                                 page.locator("#confirm").fill(new_password)
@@ -114,6 +116,7 @@ class AuthBrowserTests(unittest.TestCase):
                                 new_token = mail.call_args.args[1]
                                 self.assertNotEqual(old_token, new_token)
                                 for token, expected in ((old_token, "No se ha podido completar"), (new_token, "Correo verificado")):
+                                    page.goto("about:blank")
                                     page.goto(origin + "/verify#token=" + token)
                                     page.locator("#password").fill(password)
                                     page.locator("#confirm").fill(password)
