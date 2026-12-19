@@ -54,6 +54,26 @@ td button{min-width:44px;min-height:44px}
 .card:has(>table){overflow-x:auto}
 table{font-size:14px}
 .back-link{margin-bottom:12px}
+.movement-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.movement-heading h1,.movement-heading h2{margin:0}
+.movement-heading button{min-width:44px}
+.movement-month{justify-content:space-between}
+.movement-month input{flex:1}
+.movement-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.movement-filters input{grid-column:1/-1;width:100%}
+.movement-date{font-size:14px;color:var(--mu);margin:16px 0 8px}
+.movement-group{padding:0}
+.movement-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--bd);padding:14px 12px;color:var(--fg);font:inherit;cursor:pointer;min-height:64px}
+.movement-item:last-child{border-bottom:0}
+.movement-icon{display:grid;place-items:center;flex:0 0 36px;height:36px;border-radius:10px;background:#e9f1ed;font-size:20px}
+.movement-copy{display:grid;flex:1;min-width:0;overflow-wrap:anywhere;gap:2px}
+.movement-copy small{font-size:12px}
+.movement-amount{font-size:14px;text-align:right;max-width:40%;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.movement-empty{text-align:center;padding:24px 16px}
+.movement-empty p{margin-bottom:0}
+#movementForm,#movementDetail{position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;background:var(--bg);color:var(--fg);padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));overflow:auto}
+.movement-fields>input:not([hidden]),.movement-fields>select,.movement-fields>button{width:100%;flex:1 1 100%}
+
 .entry-disclosure{margin-bottom:12px;min-width:0}
 .entry-disclosure>summary{cursor:pointer;min-height:44px;padding:12px 16px;border-radius:12px;background:var(--card);font-weight:600;color:var(--fg)}
 .entry-disclosure>summary:focus-visible{outline:3px solid var(--in);outline-offset:2px}
@@ -79,15 +99,18 @@ table{font-size:14px}
 </section>
 
 <section id="m" hidden aria-labelledby="heading-m">
- <h1 id="heading-m">Movimientos</h1>
-<details class="entry-disclosure"><summary>+ Nuevo movimiento</summary> <div class="card row">
+ <div class="movement-heading"><h1 id="heading-m">Movimientos</h1><button class="b" onclick="openMovement()" aria-label="Nuevo movimiento">+</button></div>
+<dialog id="movementForm" aria-labelledby="movementFormTitle"><div class="movement-heading"><h2 id="movementFormTitle">Nuevo movimiento</h2><button class="b" onclick="closeMovement()" aria-label="Cerrar">✕</button></div><div class="card row movement-fields">
   <input id="fd" type="date"><select id="fk" onchange="movementAccounts()"><option>gasto</option><option>ingreso</option><option>ahorro</option></select>
   <input id="fc" list="dl" placeholder="Categoría"><input id="fn" placeholder="Concepto" size="24"><input id="ft" placeholder="Etiquetas (coma)" size="14"><input id="fx" list="da" value="" size="7" required placeholder="Cuenta" aria-label="Cuenta"><input id="fy" list="da" placeholder="Cuenta destino" aria-label="Cuenta destino" hidden><datalist id="da"></datalist><span id="txerror" role="alert"></span>
   <input id="fa" placeholder="Importe" size="9" onkeydown="if(event.key=='Enter')add()">
-  <button class="b" onclick="add()">Añadir</button><datalist id="dl"></datalist>
- </div></details>
- <div class="row"><input id="mon" type="month" onchange="list()"><select id="tf" onchange="list()"><option value="">Todas las etiquetas</option></select><span class="mu" id="tot"></span></div>
- <div class="card"><table><thead><tr><th>Fecha<th>Tipo<th>Categoría<th>Concepto<th>Importe<th></thead><tbody id="tb"></tbody></table></div>
+  <button class="b" onclick="add()">Guardar movimiento</button><datalist id="dl"></datalist>
+ </div></dialog>
+ <div class="row movement-month"><button class="b" onclick="shiftMovementMonth(-1)" aria-label="Mes anterior">‹</button><input id="mon" type="month" onchange="list()" aria-label="Mes"><button class="b" onclick="shiftMovementMonth(1)" aria-label="Mes siguiente">›</button></div>
+ <div class="k" id="movementTotals"></div>
+ <div class="movement-filters"><input id="movementSearch" type="search" placeholder="Buscar movimiento" aria-label="Buscar movimiento" oninput="renderMovements()"><select id="tf" onchange="renderMovements()" aria-label="Filtrar etiquetas"><option value="">Todas las etiquetas</option></select><select id="movementKind" onchange="renderMovements()" aria-label="Filtrar tipo"><option value="">Todos los tipos</option><option value="gasto">Gastos</option><option value="ingreso">Ingresos</option><option value="ahorro">Transferencias</option></select></div>
+ <p class="mu" id="tot"></p><div id="tb"></div>
+ <dialog id="movementDetail" aria-labelledby="movementDetailTitle"><div class="movement-heading"><h2 id="movementDetailTitle">Movimiento</h2><button class="b" onclick="this.closest('dialog').close()" aria-label="Cerrar">✕</button></div><div id="movementDetailBody"></div></dialog>
 </section>
 
 <section id="b" hidden aria-labelledby="heading-b">
@@ -164,13 +187,30 @@ function draw(){
 }
 async function cats(){const c=await api('cats');$('#dl').innerHTML=c.map(x=>`<option value="${esc(x)}">`).join('');
  $('#cs').innerHTML=c.map(x=>`<option>${esc(x)}</option>`).join('');}
-async function list(){const tg=$('#tf').value,r=await api(tg?'tx?tag='+encodeURIComponent(tg):'tx?month='+$('#mon').value);cats();tagsel();
- $('#tot').textContent=`${r.length} movimientos · gastos ${eur(r.filter(x=>x.kind=='gasto').reduce((s,x)=>s+x.amount,0))}`;
- $('#tb').innerHTML=r.map(x=>`<tr><td>${x.date}<td>${x.kind}<td>${esc(x.category)}<td>${esc(x.concept)} <small>${esc(x.tags||'')}${x.kind==='ahorro'?' · '+esc(x.account||'Sin origen')+' → '+esc(x.dest||'Sin destino'):x.account?' · '+esc(x.account):''}</small><td class="${x.kind=='ingreso'?'pos':x.kind=='gasto'?'neg':''}">${eur(x.amount)}<td><button onclick="del(${x.id})" title="Eliminar">✕</button></tr>`).join('')||'<tr><td class="mu">Sin movimientos este mes.</tr>';}
+let movementRows=[], movementRequest=0;
+function openMovement(){movementAccounts();$('#txerror').textContent='';$('#movementForm').showModal();}
+function closeMovement(){$('#movementForm').close();}
+function shiftMovementMonth(delta){const [y,m]=$('#mon').value.split('-').map(Number);const d=new Date(y,m-1+delta,1);$('#mon').value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');list();}
+async function list(){const request=++movementRequest,month=$('#mon').value;const rows=await api('tx?month='+encodeURIComponent(month));if(request!==movementRequest)return;movementRows=rows;renderMovements();cats();tagsel();}
+function movementLabel(x){return x.kind==='ahorro'?'Transferencia':x.kind==='ingreso'?'Ingreso':'Gasto';}
+function movementAccount(x){return x.kind==='ahorro'?(x.account||'Sin origen')+' → '+(x.dest||'Sin destino'):(x.account||'Sin cuenta');}
+function movementAmount(x){return (x.kind==='ingreso'?'+':x.kind==='gasto'?'−':'')+eur(x.amount);}
+function movementColor(x){return x.kind==='ingreso'?'pos':x.kind==='gasto'?'neg':'mu';}
+function renderMovements(){
+ const sum=k=>movementRows.filter(x=>x.kind===k).reduce((s,x)=>s+x.amount,0);
+ $('#movementTotals').innerHTML='<div class="card"><small>Ingresos</small><b class="pos">'+eur(sum('ingreso'))+'</b></div><div class="card"><small>Gastos</small><b class="neg">'+eur(sum('gasto'))+'</b></div>';
+ const q=$('#movementSearch').value.trim().toLocaleLowerCase(),tag=$('#tf').value,kind=$('#movementKind').value;
+ const rows=movementRows.filter(x=>(!kind||x.kind===kind)&&(!tag||(x.tags||'').split(',').includes(tag))&&(!q||[x.concept,x.category,x.account,x.dest,x.tags].some(v=>String(v||'').toLocaleLowerCase().includes(q))));
+ $('#tot').textContent=rows.length+' movimientos';
+ const groups=new Map();for(const x of rows){if(!groups.has(x.date))groups.set(x.date,[]);groups.get(x.date).push(x);}
+ $('#tb').innerHTML=[...groups].map(([date,items])=>'<h3 class="movement-date">'+esc(new Date(date+'T12:00:00').toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric'}))+'</h3><div class="card movement-group">'+items.map(x=>`<button class="movement-item" onclick="showMovement(${Number(x.id)})"><span class="movement-icon ${movementColor(x)}" aria-hidden="true">${x.kind==='ahorro'?'↔':x.kind==='ingreso'?'↓':'↑'}</span><span class="movement-copy"><strong>${esc(x.concept||x.category||movementLabel(x))}</strong><small>${esc(x.category||movementLabel(x))} · ${esc(movementAccount(x))}</small>${x.tags?'<small>'+esc(x.tags)+'</small>':''}</span><strong class="movement-amount ${movementColor(x)}">${movementAmount(x)}</strong></button>`).join('')+'</div>').join('')||'<div class="card movement-empty"><strong>'+ (movementRows.length?'Sin resultados':'Sin movimientos este mes')+'</strong><p class="mu">'+(movementRows.length?'Prueba otros filtros.':'Registra un ingreso, gasto o transferencia.')+'</p></div>';
+}
+function showMovement(id){const x=movementRows.find(r=>r.id===id);if(!x)return;$('#movementDetailBody').innerHTML=`<div class="card"><h2 class="${movementColor(x)}">${movementAmount(x)}</h2><p><strong>${esc(x.concept||x.category||movementLabel(x))}</strong></p><p>${esc(x.date)} · ${esc(movementLabel(x))}</p><p>${esc(x.category||'Sin categoría')}</p><p>${esc(movementAccount(x))}</p><p>${esc(x.tags||'')}</p><button class="b" style="background:var(--out)" onclick="deleteMovement(${Number(x.id)})">Eliminar movimiento</button></div>`;$('#movementDetail').showModal();}
+async function deleteMovement(id){if(!confirm('¿Eliminar este movimiento?'))return;await del(id);$('#movementDetail').close();}
 function movementAccounts(){const transfer=$('#fk').value==='ahorro';$('#fy').hidden=!transfer;$('#fy').required=transfer;$('#fx').placeholder=$('#fk').value==='ingreso'?'Cuenta destino':'Cuenta origen';}
 function accountError(b){return !b.account?'Indica una cuenta.':b.kind==='ahorro'&&(!b.dest||b.account.toLowerCase()===b.dest.toLowerCase())?'Indica dos cuentas diferentes.':'';}
 async function add(){const b={date:$('#fd').value,kind:$('#fk').value,category:$('#fc').value.trim(),account:$('#fx').value.trim(),dest:$('#fk').value==='ahorro'?$('#fy').value.trim():'',tags:$('#ft').value.replace(/\s*,\s*/g,',').trim(),concept:$('#fn').value.trim(),amount:parseFloat($('#fa').value.replace(',','.'))};
- const error=accountError(b);$('#txerror').textContent=error;if(error||!(b.amount>0))return;const result=await api('tx',J('POST',b));if(result.error){$('#txerror').textContent=result.error;return;}$('#fn').value=$('#fa').value=$('#ft').value='';$('#mon').value=b.date.slice(0,7);$('#fd').closest('details').open=false;list();}
+ const error=accountError(b);$('#txerror').textContent=error;if(error||!(b.amount>0))return;const result=await api('tx',J('POST',b));if(result.error){$('#txerror').textContent=result.error;return;}$('#fn').value=$('#fa').value=$('#ft').value='';$('#mon').value=b.date.slice(0,7);closeMovement();list();}
 async function del(id){await api('tx/'+id,{method:'DELETE'});list();}
 async function upload(){const f=$('#file').files[0];if(!f){$('#res').textContent='Elige un archivo .xlsx.';return}
  const u=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));
