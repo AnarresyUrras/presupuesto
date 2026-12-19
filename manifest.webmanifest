@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Presupuesto",
+  "short_name": "Presupuesto",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f2f2f3",
+  "theme_color": "#292c34",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
