@@ -1,9 +1,11 @@
-"""Cloud entry point. Financial routes remain disabled until authentication lands."""
+"""Cloud entry point with opt-in isolated financial API."""
+import os
 from http import HTTPStatus
 from io import BytesIO
 from app import RequestHandlers, BASE
 from pathlib import Path
 from cloud_auth import handle_auth
+from cloud_financial import financial_route, handle_financial
 
 
 class WSGIRequest(RequestHandlers):
@@ -39,8 +41,9 @@ def application(environ, start_response):
     request = WSGIRequest(environ)
     method = environ.get("REQUEST_METHOD", "GET")
     path = environ.get("PATH_INFO", "/")
+    enabled = os.environ.get("PRESUPUESTO_FINANCIAL_ENABLED") == "true"
     if method == "GET" and path == "/health":
-        request.out({"status": "ok", "financial_access": "disabled"})
+        request.out({"status": "ok", "financial_access": "enabled" if enabled else "disabled"})
     elif method == "GET" and path in PUBLIC_STATIC:
         request.do_GET()
     elif method == "GET" and path in ("/forgot", "/resend", "/verify", "/reset"):
@@ -60,8 +63,10 @@ def application(environ, start_response):
             request.out((Path(BASE) / "login.html").read_bytes(), "text/html; charset=utf-8")
     elif path in ("/login", "/logout", "/session", "/register", "/forgot", "/resend", "/verify", "/reset", "/api/spaces", "/api/spaces/active", "/api/spaces/invite", "/api/spaces/accept", "/api/spaces/revoke", "/api/spaces/remove-member", "/api/spaces/leave", "/api/spaces/members"):
         handle_auth(request, environ, method, path)
+    elif enabled and financial_route(method, path):
+        handle_financial(request, environ, method, path)
     else:
-        request.out({"error": "Cloud access is disabled pending authentication."}, status=503)
+        request.out({"error": "Cloud access is disabled or route unavailable."}, status=503)
     start_response(
         f"{request.status} {HTTPStatus(request.status).phrase}",
         request.response_headers,
