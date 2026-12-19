@@ -77,3 +77,24 @@ class SavingsGoalTests(unittest.TestCase):
         allocate(-50)
         allocate(50)
         self.assertEqual(self.request("goal")[0]["saved"], 1000)
+
+    def test_reserved_funds_protected_from_transaction_changes(self):
+        today = datetime.date.today().isoformat()
+        income = dict(date=today, kind="ingreso", category="Synthetic",
+                      concept="Income", amount=500, account="Synthetic", dest="", tags="")
+        self.request("tx", "POST", income)
+        row, = self.request("tx?month=" + today[:7])
+        self.request("goal", "POST", {"name": "Target", "target": 400})
+        goal, = self.request("goal")
+        allocation = {"id": goal["id"], "account": "Synthetic", "date": today}
+        self.request("goal_add", "POST", dict(allocation, amount=400))
+        expense = dict(income, kind="gasto", amount=101)
+        with self.assertRaises(HTTPError):
+            self.request("tx", "POST", expense)
+        with self.assertRaises(HTTPError):
+            self.request("tx/" + str(row["id"]), "PUT", dict(income, amount=399))
+        with self.assertRaises(HTTPError):
+            self.request("tx/" + str(row["id"]), "DELETE")
+        self.request("goal_add", "POST", dict(allocation, amount=-1))
+        self.request("tx", "POST", expense)
+        self.assertEqual(self.request("networth")["accounts"]["Synthetic"][-1], 399)
