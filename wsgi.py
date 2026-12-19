@@ -2,6 +2,7 @@
 from http import HTTPStatus
 from io import BytesIO
 from app import RequestHandlers
+from cloud_auth import handle_auth
 
 
 class WSGIRequest(RequestHandlers):
@@ -41,6 +42,8 @@ def application(environ, start_response):
         request.out({"status": "ok", "financial_access": "disabled"})
     elif method == "GET" and path in PUBLIC_STATIC:
         request.do_GET()
+    elif path in ("/login", "/logout", "/session"):
+        handle_auth(request, environ, method, path)
     else:
         request.out({"error": "Cloud access is disabled pending authentication."}, status=503)
     start_response(
