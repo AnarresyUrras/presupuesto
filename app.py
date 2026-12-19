@@ -350,9 +350,8 @@ def parse(data):
     return out, years
 
 
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
+class RequestHandlers:
+    """Shared application request handling, independent of HTTP transport."""
 
     def out(self, o, ct='application/json', status=200):
         b = o if isinstance(o, bytes) else json.dumps(o).encode()
@@ -659,6 +658,11 @@ class H(BaseHTTPRequestHandler):
                     c.rollback()
                     return self.out({"error": "Libera primero el dinero reservado para objetivos."}, status=400)
         self.out({'ok': 1})
+
+
+class H(RequestHandlers, BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
 
 
 def open_window():
