@@ -176,9 +176,6 @@ class MobileE2E(unittest.TestCase):
         self.assert_no_overflow(page)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_settings_navigation_and_cancel_destructive_actions(self):
         page = self.page(360)
         page.get_by_role("button", name="Más", exact=True).click()
@@ -228,3 +225,7 @@ if __name__ == "__main__":
         page.context.set_offline(False)
         page.get_by_role("button", name="Reintentar").click()
         expect(page.locator("main")).to_be_visible()
+
+
+if __name__ == "__main__":
+    unittest.main()
