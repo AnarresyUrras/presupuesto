@@ -22,6 +22,9 @@ class WSGIRequest(RequestHandlers):
         self.response_headers = []
 
     def send_response(self, status):
+        # A replacement response must discard any previously buffered output.
+        self.wfile = BytesIO()
+        self.response_headers.clear()
         self.status = status
 
     def send_header(self, name, value):
