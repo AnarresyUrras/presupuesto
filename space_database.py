@@ -15,6 +15,8 @@ def space_database_path(cloud_path, space_id):
     root.mkdir(mode=0o700, exist_ok=True)
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Invalid space directory")
+    if os.name == "posix" and root.stat().st_mode & 0o077:
+        raise ValueError("Space directory must be private")
     path = root / f"space-{space_id}.sqlite"
     if path.is_symlink():
         raise ValueError("Invalid space database")
