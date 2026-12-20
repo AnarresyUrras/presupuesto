@@ -1,6 +1,7 @@
 import io
 import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from wsgiref.util import setup_testing_defaults
 from wsgiref.validate import validator
@@ -37,6 +38,19 @@ class WSGITests(unittest.TestCase):
             self.assertEqual(manifest["status"], "200 OK")
             self.assertEqual(json.loads(manifest["body"])["display"], "standalone")
             self.assertEqual(manifest["headers"]["Cache-Control"], "no-store")
+
+    def test_local_chartjs_without_database(self):
+        expected = (Path(app.BASE) / "vendor/chartjs/chart.umd.js").read_bytes()
+        with patch.dict("os.environ", {"PRESUPUESTO_FINANCIAL_ENABLED": "false"}), \
+                patch.object(app, "db", side_effect=AssertionError("Database accessed")):
+            response = self.request("/vendor/chartjs/chart.umd.js", scheme="https")
+            self.assertEqual(response["status"], "200 OK")
+            self.assertEqual(response["headers"]["Content-Type"], "application/javascript")
+            self.assertEqual(response["headers"]["Cache-Control"], "no-store")
+            self.assertEqual(response["body"], expected)
+            self.assertIn(b"Chart.js v4.4.1", expected)
+            self.assertEqual(self.request("/vendor/chartjs/LICENSE.md", scheme="https")["status"],
+                             "503 Service Unavailable")
 
     def test_financial_access_is_disabled(self):
         with patch.object(app, "db", side_effect=AssertionError("Database accessed")):
