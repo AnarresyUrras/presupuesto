@@ -105,6 +105,16 @@ class MobileE2E(unittest.TestCase):
         self.assertEqual(page.locator("#rl").inner_text().count(payload), 7)
         self.assertIsNone(page.evaluate("window.syntheticXss"))
 
+    def test_category_options_render_html_as_text(self):
+        page = self.page(390)
+        payload = '</option><img src=x onerror="window.syntheticXss=1">'
+        page.route("**/api/cats", lambda route: route.fulfill(json=[payload]))
+        page.evaluate("cats()")
+        expect(page.locator("#cs option")).to_have_text(payload)
+        expect(page.locator("#dl option")).to_have_attribute("value", payload)
+        expect(page.locator("#cs img, #dl img")).to_have_count(0)
+        self.assertIsNone(page.evaluate("window.syntheticXss"))
+
     def test_dashboard_monthly_overview(self):
         page = self.page(360)
         expect(page.locator("#dashboardWorthValue")).to_contain_text("0,00")
