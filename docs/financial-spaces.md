@@ -1,5 +1,7 @@
 # Financial spaces (SPACE-01 through SPACE-04)
 
+> These are the historical implementation and test notes for SPACE-01 through SPACE-04. For the later private deployment, current rollout status and remaining operational risks, see [cloud-wsgi.md](cloud-wsgi.md). The gate statements below describe the scope at the time of those tickets.
+
 A verified account receives one personal space lazily on its first authenticated space request. A partial unique index and an immediate SQLite transaction prevent duplicate personal spaces. Shared spaces have one owner and may have multiple members. Personal spaces cannot have members.
 
 ## API
