@@ -44,6 +44,14 @@ class WSGIRequest(RequestHandlers):
             raise ValueError("JSON nesting too deep") from None
         if not isinstance(body, dict):
             raise ValueError("JSON object required")
+        # Bound container nesting independently of the Python recursion limit.
+        def check_depth(value, depth=1):
+            if isinstance(value, (dict, list)):
+                if depth > 32:
+                    raise ValueError("JSON nesting too deep")
+                for child in (value.values() if isinstance(value, dict) else value):
+                    check_depth(child, depth + 1)
+        check_depth(body)
         self._parsed_body = body
         return body
 
