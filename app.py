@@ -576,7 +576,7 @@ class RequestHandlers:
             if p == '/api/balance':
                 valid = valid and isinstance(b.get('account'), str) and bool(b['account'].strip())
             else:
-                valid = valid and all(isinstance(b.get(k), str) for k in ('category', 'concept'))
+                valid = valid and b['amount'] > 0 and all(isinstance(b.get(k), str) for k in ('category', 'concept'))
             if p == '/api/tx':
                 valid = valid and isinstance(b.get('tags', ''), str)
             if p == '/api/rec':
@@ -653,7 +653,12 @@ class RequestHandlers:
             elif p == '/api/balance':
                 c.execute("INSERT INTO balance(date,account,amount,created) VALUES(?,?,?,?)", (b['date'], b['account'], b['amount'], now()))
             elif p == '/api/rule':
-                c.execute("INSERT INTO rule(pattern,category,tags) VALUES(?,?,?)", (b['pattern'], b['category'], b['tags']))
+                pattern, category, tags = (b.get('pattern'), b.get('category'), b.get('tags'))
+                if (not all(isinstance(value, str) for value in (pattern, category, tags))
+                        or not pattern.strip() or not (category.strip() or tags.strip())):
+                    return self.out({'error': 'Regla inválida.'}, status=400)
+                c.execute("INSERT INTO rule(pattern,category,tags) VALUES(?,?,?)",
+                          (pattern.strip(), category.strip(), tags.strip()))
             elif p == '/api/apply_rules':
                 n = 0
                 for t in c.execute("SELECT id,concept,category,tags FROM tx").fetchall():
@@ -728,14 +733,21 @@ class RequestHandlers:
                 c.execute("""INSERT INTO valuation(account,date,amount) VALUES(?,?,?)
                     ON CONFLICT(account,date) DO UPDATE SET amount=excluded.amount""", (name,date,amount))
             elif p == '/api/acct':
-                c.execute("INSERT OR REPLACE INTO acct VALUES(?,?)", (b['name'].strip().lower(), b['locked']))
+                name, locked = b.get('name'), b.get('locked')
+                if (not isinstance(name, str) or not name.strip()
+                        or type(locked) is not int or locked not in (0, 1)):
+                    return self.out({'error': 'Cuenta o estado inválido.'}, status=400)
+                c.execute("INSERT OR REPLACE INTO acct VALUES(?,?)", (name.strip().lower(), locked))
             elif p == '/api/rec':
                 c.execute("INSERT INTO rec(kind,category,concept,amount,day,account,dest,start) VALUES(?,?,?,?,?,?,?,?)",
                           (b['kind'], b['category'], b['concept'], b['amount'], b['day'], b['account'], b['dest'],
                            b.get('start') or next_month()))
                 generate(c)
             elif p == '/api/rename':
-                c.execute("UPDATE tx SET category=? WHERE category=?", (b['new'].strip(), b['old']))
+                old, new = b.get('old'), b.get('new')
+                if not isinstance(old, str) or not isinstance(new, str) or not new.strip():
+                    return self.out({'error': 'Categoría inválida.'}, status=400)
+                c.execute("UPDATE tx SET category=? WHERE category=?", (new.strip(), old))
         self.out({'ok': 1})
 
     def do_DELETE(self):
