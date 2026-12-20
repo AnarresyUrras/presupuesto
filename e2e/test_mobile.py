@@ -89,6 +89,22 @@ class MobileE2E(unittest.TestCase):
         expect(page.locator("#movementDetailBody img")).to_have_count(0)
         self.assertIsNone(page.evaluate("window.syntheticXss"))
 
+    def test_recurring_fields_render_html_as_text(self):
+        page = self.page(390)
+        payload = '<img src=x onerror="window.syntheticXss=1">'
+        page.route("**/api/rec", lambda route: route.fulfill(json=[{
+            "id": 1, "kind": payload, "category": payload,
+            "concept": payload, "amount": 10, "day": payload,
+            "account": payload, "dest": payload, "start": payload,
+        }]))
+        page.get_by_role("button", name="Más", exact=True).click()
+        page.locator("#settingsHub").get_by_role(
+            "button", name="Movimientos recurrentes").click()
+        expect(page.locator("#rl")).to_contain_text(payload)
+        expect(page.locator("#rl img")).to_have_count(0)
+        self.assertEqual(page.locator("#rl").inner_text().count(payload), 7)
+        self.assertIsNone(page.evaluate("window.syntheticXss"))
+
     def test_dashboard_monthly_overview(self):
         page = self.page(360)
         expect(page.locator("#dashboardWorthValue")).to_contain_text("0,00")
