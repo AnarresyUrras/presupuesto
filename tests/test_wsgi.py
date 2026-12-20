@@ -9,6 +9,7 @@ from wsgiref.validate import validator
 
 import app
 from wsgi import application
+from frontend_assets import FRONTEND_STATIC
 
 
 class WSGITests(unittest.TestCase):
@@ -82,28 +83,48 @@ class WSGITests(unittest.TestCase):
             self.assertEqual(icon["headers"]["Content-Type"], "image/png")
             self.assertEqual(icon["body"], (Path(app.BASE) / "icon-192.png").read_bytes())
 
-    def test_financial_page_has_unique_script_nonces(self):
-        nonces = set()
+    def test_financial_page_uses_only_same_origin_external_scripts(self):
         with patch.dict("os.environ", {
             "PRESUPUESTO_FINANCIAL_ENABLED": "true",
             "PRESUPUESTO_UI_ENABLED": "true",
         }), patch.object(app, "db", side_effect=AssertionError("Database accessed")):
-            for _ in range(3):
-                response = self.request("/", scheme="https")
-                self.assertEqual(response["status"], "200 OK")
-                policy = response["headers"]["Content-Security-Policy"]
-                match = re.search(r"script-src 'self' 'nonce-([A-Za-z0-9_-]+)';", policy)
-                self.assertIsNotNone(match)
-                nonce = match.group(1)
-                self.assertNotIn(nonce, nonces)
-                nonces.add(nonce)
-                scripts = re.findall(rb"<script[^>]*>", response["body"])
-                inline = [tag for tag in scripts if b"src=" not in tag]
-                self.assertEqual(inline, [f'<script nonce="{nonce}">'.encode()] * 2)
-                self.assertNotIn("'unsafe-eval'", policy)
-                self.assertNotIn("'unsafe-inline'", match.group(0))
-                self.assertIn("frame-ancestors 'none'", policy)
-                self.assertEqual(response["headers"]["Cache-Control"], "no-store")
+            response = self.request("/", scheme="https")
+            self.assertEqual(response["status"], "200 OK")
+            policy = response["headers"]["Content-Security-Policy"]
+            self.assertIn("script-src 'self';", policy)
+            self.assertNotIn("'unsafe-eval'", policy)
+            self.assertNotIn("'unsafe-inline'", next(
+                part for part in policy.split(";") if part.strip().startswith("script-src")
+            ))
+            self.assertIn("style-src 'self' 'unsafe-inline';", policy)
+            self.assertIn("frame-ancestors 'none'", policy)
+            self.assertEqual(response["headers"]["Cache-Control"], "no-store")
+            self.assertEqual(re.findall(rb"<script[^>]*>", response["body"]), [
+                b'<script src="/vendor/chartjs/chart.umd.js">',
+                b'<script type="module" src="/frontend/app.js">',
+            ])
+            self.assertNotIn(b"<style>", response["body"])
+            self.assertIn(b'href="/frontend/styles.css"', response["body"])
+            self.assertNotRegex(response["body"], rb"\son[a-z]+\s*=")
+
+    def test_application_assets_are_explicit_and_never_access_database(self):
+        root = Path(app.BASE)
+        expected = {"/" + path.relative_to(root).as_posix()
+                    for path in (root / "frontend").rglob("*") if path.is_file()}
+        self.assertEqual(set(FRONTEND_STATIC), expected)
+        with patch.dict("os.environ", {"PRESUPUESTO_FINANCIAL_ENABLED": "false"}), \
+                patch.object(app, "db", side_effect=AssertionError("Database accessed")):
+            for path, (filename, mime) in FRONTEND_STATIC.items():
+                with self.subTest(path=path):
+                    response = self.request(path, scheme="https")
+                    self.assertEqual(response["status"], "200 OK")
+                    self.assertEqual(response["headers"]["Content-Type"], mime)
+                    self.assertEqual(response["headers"]["Cache-Control"], "no-store")
+                    self.assertEqual(response["body"], (root / filename).read_bytes())
+            for path in ("/frontend/", "/frontend/unknown.js", "/frontend/../app.py",
+                         "/frontend/../presupuesto.db", "/frontend_assets.py"):
+                self.assertEqual(self.request(path, scheme="https")["status"],
+                                 "503 Service Unavailable")
 
     def test_financial_access_is_disabled(self):
         with patch.object(app, "db", side_effect=AssertionError("Database accessed")):

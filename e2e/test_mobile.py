@@ -47,6 +47,26 @@ class MobileE2E(unittest.TestCase):
             "document.documentElement.scrollWidth <= window.innerWidth"
         ))
 
+    def test_module_bootstrap_has_no_global_financial_functions(self):
+        context = self.browser.new_context(service_workers="block")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(self.url)
+        expect(page.locator("#dashboardWorthValue")).to_be_visible()
+        for asset, mime in (("/frontend/app.js", "application/javascript"),
+                            ("/frontend/styles.css", "text/css")):
+            response = page.request.get(self.url + asset)
+            self.assertTrue(response.ok)
+            self.assertTrue(response.headers["content-type"].startswith(mime))
+            self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(page.evaluate("typeof window.api"), "undefined")
+        self.assertEqual(page.evaluate("typeof window.tab"), "undefined")
+        self.assertEqual(page.locator("script:not([src])").count(), 0)
+        self.assertEqual(page.locator("style").count(), 0)
+        self.assertEqual(errors, [])
+
     def test_mobile_navigation_and_closed_forms(self):
         for width in (360, 390, 430):
             with self.subTest(width=width):
@@ -109,7 +129,7 @@ class MobileE2E(unittest.TestCase):
         page = self.page(390)
         payload = '</option><img src=x onerror="window.syntheticXss=1">'
         page.route("**/api/cats", lambda route: route.fulfill(json=[payload]))
-        page.evaluate("cats()")
+        page.evaluate("async () => (await import('/frontend/core/catalog.js')).cats()")
         expect(page.locator("#cs option")).to_have_text(payload)
         expect(page.locator("#dl option")).to_have_attribute("value", payload)
         expect(page.locator("#cs img, #dl img")).to_have_count(0)
