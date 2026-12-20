@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import threading
 import unittest
@@ -141,3 +142,21 @@ class AccountApiTests(unittest.TestCase):
         self.assertEqual(self.request('cats')[1], ['Test'])
         self.assertEqual(self.request('rename', dict(old='Test', new='New'))[0], 200)
         self.assertEqual(self.request('cats')[1], ['New'])
+
+    def test_concurrent_assignment_rejects_second_writer(self):
+        with app.db() as c:
+            c.execute("INSERT INTO tx(id,date,kind,amount) VALUES(?,?,?,?)",
+                      (1, '2025-01-01', 'gasto', 50))
+        barrier = threading.Barrier(2)
+
+        def assign(account):
+            barrier.wait(timeout=5)
+            return account, self.request('assign_accounts',
+                                         dict(table='tx', ids=[1], account=account, dest=''))[0]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(assign, ['Checking', 'Savings']))
+        self.assertCountEqual([status for _, status in results], [200, 400])
+        winner, = [account for account, status in results if status == 200]
+        with app.db() as c:
+            self.assertEqual(c.execute("SELECT account FROM tx WHERE id=1").fetchone()[0], winner)

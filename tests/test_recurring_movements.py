@@ -1,4 +1,6 @@
 import datetime
+from concurrent.futures import ThreadPoolExecutor
+import time
 import json
 import tempfile
 import threading
@@ -66,3 +68,27 @@ class RecurringMovementTests(unittest.TestCase):
             self.request(path, "PUT", payload)
         self.assertEqual(error.exception.code, 400)
         self.assertEqual(self.rows()[0]["date"], self.month + "-02")
+
+    def test_concurrent_generation_creates_only_one_occurrence(self):
+        # Remove the generated row directly so all readers see an occurrence due.
+        with app.db() as c:
+            c.execute("DELETE FROM tx")
+        barrier = threading.Barrier(6)
+        original_now = app.now
+
+        def slow_now():
+            # Widen the gap between the existence check and insert.
+            time.sleep(0.15)
+            return original_now()
+
+        def run(_):
+            barrier.wait(timeout=5)
+            with app.db() as c:
+                app.generate(c)
+
+        with patch.object(app, "now", slow_now), ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(run, range(6)))
+        row, = self.rows()
+        self.assertEqual(row["amount"], 50)
+        self.assertEqual(row["date"][:7], self.month)
+        self.assertIsNotNone(row["rec_id"])

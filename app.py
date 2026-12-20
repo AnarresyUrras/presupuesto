@@ -48,6 +48,10 @@ def next_month():
 
 def generate(c):
     """Crea los movimientos fijos que falten, de cada mes desde su inicio hasta el mes actual."""
+    # Serialize the existence check and insertion across SQLite connections.
+    # A caller inserting a recurring definition already holds a write transaction.
+    if not c.in_transaction:
+        c.execute('BEGIN IMMEDIATE')
     cur = datetime.date.today().strftime('%Y-%m')
     for r in c.execute("SELECT * FROM rec").fetchall():
         if not assigned(r['kind'], r['account'], r['dest']):
@@ -608,6 +612,8 @@ class RequestHandlers:
                         or any(type(i) is not int for i in ids)
                         or not isinstance(account, str) or not isinstance(dest, str)):
                     return self.out({'error': 'Selección inválida.'}, status=400)
+                # Prevent a second request from assigning rows after our check.
+                c.execute('BEGIN IMMEDIATE')
                 rows = [c.execute(f'SELECT * FROM {table} WHERE id=?', (i,)).fetchone()
                         for i in dict.fromkeys(ids)]
                 if any(row is None or assigned(row['kind'], row['account'], row['dest'])
