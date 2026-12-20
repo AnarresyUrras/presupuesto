@@ -37,11 +37,11 @@ class CloudFinancialTests(unittest.TestCase):
         self.personal = [self.store.personal_space(user) for user in self.users]
         self.shared = self.store.create_shared_space(self.users[0], "Shared")
 
-    def request(self, method, path, space, user=0, body=None, csrf=True, scheme="https", origin=None):
+    def request(self, method, path, space, user=0, body=None, csrf=True, scheme="https", origin=None, query=""):
         token, secret = self.sessions[user]
         data = json.dumps(body).encode() if body is not None else b""
         env = {
-            "PATH_INFO": path, "REQUEST_METHOD": method,
+            "PATH_INFO": path, "REQUEST_METHOD": method, "QUERY_STRING": query,
             "CONTENT_LENGTH": str(len(data)), "CONTENT_TYPE": "application/json",
             "HTTP_COOKIE": "__Host-presupuesto=" + token,
             "HTTP_X_CSRF_TOKEN": secret if csrf else "",
@@ -62,6 +62,16 @@ class CloudFinancialTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/wipe", self.personal[0], body={"scope": "all"},
                                       origin="https://other.test")[0], 403)
         self.assertEqual(self.request("GET", "/api/summary", "../1")[0], 400)
+        self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())
+
+    def test_mutation_query_strings_are_rejected_before_provisioning(self):
+        for method, path in (("POST", "/api/wipe"), ("PUT", "/api/tx/1"),
+                             ("DELETE", "/api/tx/1")):
+            with self.subTest(method=method):
+                status, response = self.request(method, path, self.personal[0],
+                                                body={"scope": "all"}, query="unexpected=1")
+                self.assertEqual(status, 400)
+                self.assertEqual(response["error"], "Query parameters are not allowed for writes")
         self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())
 
     def test_transactions_and_wipe_are_space_local(self):
