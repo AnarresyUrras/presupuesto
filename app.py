@@ -332,15 +332,60 @@ def decode_workbook(value):
     return raw
 
 
-def parse_saldo(data):
-    """Hoja 'Saldo total': fila de fechas arriba, una fila por cuenta."""
+MAX_XLSX_ROWS = 10000
+MAX_XLSX_COLUMNS = 256
+MAX_XLSX_CELLS = 250000
+MAX_XLSX_SHEETS = 64
+
+
+def bounded_rows(ws):
+    """Bound streamed worksheet dimensions, including inaccurate metadata."""
+    if (ws.max_row or 0) > MAX_XLSX_ROWS or (ws.max_column or 0) > MAX_XLSX_COLUMNS:
+        raise ValueError("Worksheet dimensions exceed limits")
+    ws.reset_dimensions()
+    cells = 0
+    for index, row in enumerate(ws.iter_rows(values_only=True), 1):
+        cells += len(row)
+        if index > MAX_XLSX_ROWS or len(row) > MAX_XLSX_COLUMNS or cells > MAX_XLSX_CELLS:
+            raise ValueError("Worksheet dimensions exceed limits")
+        yield row
+
+
+@contextmanager
+def open_import_workbook(data):
     from openpyxl import load_workbook
-    ws = next((w for w in load_workbook(io.BytesIO(data), data_only=True) if w.title.strip().lower() == 'saldo total'), None)
+    wb = load_workbook(io.BytesIO(data), data_only=True, read_only=True, keep_links=False)
+    try:
+        if len(wb.sheetnames) > MAX_XLSX_SHEETS:
+            raise ValueError("Too many worksheets")
+        yield wb
+    finally:
+        wb.close()
+
+
+def parse(data):
+    with open_import_workbook(data) as wb:
+        return parse_year_sheets(wb)
+
+
+def parse_saldo(data):
+    with open_import_workbook(data) as wb:
+        return parse_saldo_sheet(wb)
+
+
+def parse_import(data):
+    with open_import_workbook(data) as wb:
+        rows, years = parse_year_sheets(wb)
+        return rows, years, parse_saldo_sheet(wb)
+
+
+def parse_saldo_sheet(wb):
+    """Hoja 'Saldo total': fila de fechas arriba, una fila por cuenta."""
+    ws = next((w for w in wb if w.title.strip().lower() == 'saldo total'), None)
     if not ws:
         return []
-    rows = [list(r) for r in ws.iter_rows(values_only=True)]
     dates, out = {}, []
-    for r in rows:
+    for r in bounded_rows(ws):
         if not dates:
             dates = {i: sdate(v) for i, v in enumerate(r) if i and sdate(v)}
             continue
@@ -367,11 +412,9 @@ def num(v):
     return None
 
 
-def parse(data):
+def parse_year_sheets(wb):
     """Hojas '2024', '2025'... (plantilla Vertex42): bloques en MAYÚSCULAS (INCOME, HOME EXPENSES...),
     una fila por categoría y 12 columnas de meses. Crea un movimiento por categoría y mes."""
-    from openpyxl import load_workbook
-    wb = load_workbook(io.BytesIO(data), data_only=True)
     out, years = [], []
     for ws in wb:
         t = ws.title.strip()
@@ -379,7 +422,7 @@ def parse(data):
             continue
         years.append(t)
         sec = None
-        for row in ws.iter_rows(values_only=True):
+        for row in bounded_rows(ws):
             row = list(row) + [None] * 13
             lab = str(row[0] or '').strip()
             if not lab:
@@ -571,7 +614,7 @@ class RequestHandlers:
             elif p == '/api/import':
                 try:
                     raw = decode_workbook(b['data'])
-                    rows, years, bal = *parse(raw), parse_saldo(raw)
+                    rows, years, bal = parse_import(raw)
                 except Exception:
                     return self.out({'error': 'No se pudo leer el archivo XLSX o supera los límites permitidos.'}, status=400)
                 if not years and not bal:
