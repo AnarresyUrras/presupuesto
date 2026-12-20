@@ -1,6 +1,6 @@
 """Financial isolation tests through the opt-in WSGI entry point."""
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 import base64
 import datetime
 import io
@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from invitations import InvitationStore
+from account_tokens import AccountTokenStore
 from openpyxl import Workbook
 from wsgi import application
 
@@ -189,3 +190,37 @@ class CloudFinancialTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/summary", self.personal[0])[0], 401)
         self.assertEqual(self.request("POST", "/api/wipe", self.personal[0],
                                       body={"scope": "all"})[0], 401)
+
+    def test_revocation_serializes_with_financial_authorization(self):
+        owner, member = (session[0] for session in self.sessions)
+        invitation = self.store.issue_invitation(owner, self.shared, "bob@example.test")
+        self.store.accept_invitation(member, invitation)
+        for action in ("membership", "logout", "reset"):
+            with self.subTest(action=action):
+                if action == "membership":
+                    token, space = member, self.shared
+                    revoke = lambda: self.store.remove_member(owner, self.shared, self.users[1])
+                elif action == "logout":
+                    token, space = member, self.personal[1]
+                    revoke = lambda: self.store.revoke_user_session(member)
+                else:
+                    token, _ = self.store.create_user_session(self.users[1])
+                    space = self.personal[1]
+                    accounts = AccountTokenStore(self.store.path)
+                    reset = accounts.issue(self.users[1], "reset")
+                    revoke = lambda: accounts.consume(reset, "reset", "synthetic-new-password")
+
+                started = Event()
+                def revoke_access():
+                    started.set()
+                    return revoke()
+
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    with self.store.authorized_financial_space(token, space):
+                        future = executor.submit(revoke_access)
+                        self.assertTrue(started.wait(timeout=5))
+                        self.assertFalse(future.done())
+                    future.result(timeout=15)
+                with self.assertRaises(ValueError):
+                    with self.store.authorized_financial_space(token, space):
+                        self.fail("Revoked access was authorized")
