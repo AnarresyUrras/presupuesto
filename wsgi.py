@@ -2,6 +2,7 @@
 import os
 import json
 import math
+import secrets
 from http import HTTPStatus
 from io import BytesIO
 from app import RequestHandlers, BASE
@@ -75,6 +76,19 @@ PUBLIC_STATIC = frozenset({
 })
 
 
+def serve_account_page(request, filename):
+    nonce = secrets.token_urlsafe(24)
+    page = (Path(BASE) / filename).read_text(encoding="utf-8")
+    page = page.replace("<script>", f'<script nonce="{nonce}">')
+    request.out(page.encode("utf-8"), "text/html; charset=utf-8")
+    request.send_header(
+        "Content-Security-Policy",
+        f"default-src 'none'; script-src 'nonce-{nonce}'; "
+        "style-src 'unsafe-inline'; connect-src 'self'; "
+        "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    )
+
+
 def application(environ, start_response):
     request = WSGIRequest(environ)
     method = environ.get("REQUEST_METHOD", "GET")
@@ -88,17 +102,17 @@ def application(environ, start_response):
         if environ.get("wsgi.url_scheme") != "https":
             request.out({"error": "HTTPS required"}, status=403)
         else:
-            request.out((Path(BASE) / "account_action.html").read_bytes(), "text/html; charset=utf-8")
+            serve_account_page(request, "account_action.html")
     elif method == "GET" and path == "/invite":
         if environ.get("wsgi.url_scheme") != "https":
             request.out({"error": "HTTPS required"}, status=403)
         else:
-            request.out((Path(BASE) / "invite.html").read_bytes(), "text/html; charset=utf-8")
+            serve_account_page(request, "invite.html")
     elif method == "GET" and path == "/login":
         if environ.get("wsgi.url_scheme") != "https":
             request.out({"error": "HTTPS required"}, status=403)
         else:
-            request.out((Path(BASE) / "login.html").read_bytes(), "text/html; charset=utf-8")
+            serve_account_page(request, "login.html")
     elif path in ("/login", "/logout", "/session", "/register", "/forgot", "/resend", "/verify", "/reset", "/api/spaces", "/api/spaces/active", "/api/spaces/invite", "/api/spaces/accept", "/api/spaces/revoke", "/api/spaces/remove-member", "/api/spaces/leave", "/api/spaces/members"):
         handle_auth(request, environ, method, path)
     elif method == "GET" and path == "/" and enabled and os.environ.get("PRESUPUESTO_UI_ENABLED") == "true":
