@@ -145,6 +145,18 @@ table{font-size:14px}
   <input id="cloudSpaceName" required maxlength="100" autocomplete="off">
   <button class="b" type="submit">Crear espacio</button>
  </form>
+ <div id="cloudMembership" hidden>
+ <h3>Miembros del espacio activo</h3>
+ <div id="cloudMemberList"></div>
+ <div id="cloudInvitationList"></div>
+ <form id="cloudInviteForm" hidden onsubmit="inviteCloudMember(event)">
+  <label for="cloudInviteEmail">Correo electrónico</label>
+  <input id="cloudInviteEmail" type="email" required maxlength="254">
+  <button class="b" type="submit">Enviar invitación</button>
+ </form>
+ <button id="cloudLeave" class="b" hidden onclick="cloudMembershipAction('leave',{},'¿Abandonar este espacio?')">Abandonar espacio</button>
+ <div id="cloudMemberConfirm" hidden><p id="cloudMemberConfirmText"></p><button class="b" id="cloudMemberConfirmYes">Confirmar</button><button class="b" onclick="$('#cloudMemberConfirm').hidden=true">Cancelar</button></div>
+ </div>
  <p id="cloudManagementStatus" role="status"></p>
 </dialog>
 <section id="d" hidden aria-labelledby="heading-d">
@@ -276,6 +288,7 @@ function openCloudManagement(){
  if(!cloudContext||cloudSwitching)return;
  $('#cloudManagementStatus').textContent='';
  $('#cloudManagement').showModal();
+ loadCloudMembership();
 }
 async function cloudManagementRequest(path,body){
  if(!cloudContext||cloudSwitching)throw Error('Espacio no disponible');
@@ -283,6 +296,62 @@ async function cloudManagementRequest(path,body){
  if(response.status===401){document.body.replaceChildren();location.replace('/login');throw Error('Sesión caducada');}
  if(!response.ok)throw Error('No se pudo completar la operación');
  return response.json();
+}
+let cloudMembershipBusy=false;
+async function loadCloudMembership(){
+ const panel=$('#cloudMembership'),status=$('#cloudManagementStatus');
+ panel.hidden=true;
+ $('#cloudMemberConfirm').hidden=true;
+ if(cloudContext.kind!=='shared')return;
+ try{
+  const result=await cloudManagementRequest('/api/spaces/members',{space_id:cloudContext.space});
+  const owner=result.role==='owner';
+  $('#cloudInviteForm').hidden=!owner;
+  $('#cloudLeave').hidden=result.role!=='member';
+  for(const [id,items,action,label] of [
+   ['cloudMemberList',result.members||[],'remove-member','Eliminar miembro'],
+   ['cloudInvitationList',result.invitations||[],'revoke','Revocar invitación']
+  ]){
+   const list=$('#'+id);list.replaceChildren();
+   if(!owner)continue;
+   const heading=document.createElement('h4');heading.textContent=id==='cloudMemberList'?'Miembros':'Invitaciones pendientes';list.append(heading);
+   for(const item of items){
+    const row=document.createElement('div'),button=document.createElement('button'),email=document.createElement('span');
+    email.textContent=item.email;button.type='button';button.className='b';button.textContent=label;
+    button.onclick=()=>cloudMembershipAction(action,action==='revoke'?{email:item.email}:{member_id:item.id},label+': '+item.email+'?');
+    row.append(email,button);list.append(row);
+   }
+  }
+  panel.hidden=false;
+ }catch(error){status.textContent=error.message;}
+}
+function cloudMembershipAction(action,body,message){
+ if(cloudMembershipBusy)return;
+ $('#cloudMemberConfirmText').textContent=message;
+ $('#cloudMemberConfirm').hidden=false;
+ $('#cloudMemberConfirmYes').onclick=async()=>{
+  if(cloudMembershipBusy)return;
+  cloudMembershipBusy=true;$('#cloudMemberConfirm').hidden=true;
+  try{
+   await cloudManagementRequest('/api/spaces/'+action,{...body,space_id:cloudContext.space});
+   if(action==='leave'){document.body.replaceChildren();location.reload();return;}
+   await loadCloudMembership();
+  }catch(error){$('#cloudManagementStatus').textContent=error.message;}
+  finally{cloudMembershipBusy=false;}
+ };
+}
+async function inviteCloudMember(event){
+ event.preventDefault();
+ if(cloudMembershipBusy)return;
+ cloudMembershipBusy=true;
+ const button=event.currentTarget.querySelector('button'),status=$('#cloudManagementStatus');
+ button.disabled=true;
+ try{
+  await cloudManagementRequest('/api/spaces/invite',{space_id:cloudContext.space,email:$('#cloudInviteEmail').value.trim()});
+  $('#cloudInviteEmail').value='';status.textContent='Invitación enviada.';
+  await loadCloudMembership();
+ }catch(error){status.textContent=error.message;}
+ finally{cloudMembershipBusy=false;button.disabled=false;}
 }
 async function createCloudSpace(event){
  event.preventDefault();
@@ -306,7 +375,7 @@ async function initializeFinancialUi(){
   if(!response.ok)throw Error('No se pudieron cargar los espacios');
   const snapshot=await response.json();
   if(!Array.isArray(snapshot.spaces)||!snapshot.spaces.some(s=>s.id===snapshot.active_space_id))throw Error('Espacio no disponible');
-  cloudContext=Object.freeze({space:snapshot.active_space_id,csrf:session.csrf});
+  cloudContext=Object.freeze({space:snapshot.active_space_id,csrf:session.csrf,kind:snapshot.spaces.find(s=>s.id===snapshot.active_space_id).kind});
   const selector=$('#cloudSpaceSelect');
   selector.replaceChildren(...snapshot.spaces.map(space=>new Option(space.kind==='personal'?'Personal':space.name+' · Compartido',String(space.id))));
   selector.value=String(cloudContext.space);
