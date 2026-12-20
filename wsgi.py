@@ -1,5 +1,7 @@
 """Cloud entry point with opt-in isolated financial API."""
 import os
+import json
+import math
 from http import HTTPStatus
 from io import BytesIO
 from app import RequestHandlers, BASE
@@ -20,6 +22,30 @@ class WSGIRequest(RequestHandlers):
         self.wfile = BytesIO()
         self.status = 500
         self.response_headers = []
+
+    def body(self):
+        if hasattr(self, "_parsed_body"):
+            return self._parsed_body
+        def reject_constant(value):
+            raise ValueError("Non-finite JSON number")
+        def finite_float(value):
+            number = float(value)
+            if not math.isfinite(number):
+                raise ValueError("Non-finite JSON number")
+            return number
+        length = int(self.headers["Content-Length"])
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            raise ValueError("Incomplete request body")
+        try:
+            body = json.loads(raw.decode("utf-8"), parse_constant=reject_constant,
+                              parse_float=finite_float)
+        except RecursionError:
+            raise ValueError("JSON nesting too deep") from None
+        if not isinstance(body, dict):
+            raise ValueError("JSON object required")
+        self._parsed_body = body
+        return body
 
     def send_response(self, status):
         # A replacement response must discard any previously buffered output.
