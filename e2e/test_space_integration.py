@@ -82,6 +82,27 @@ class SpaceIntegration(unittest.TestCase):
                                 page.wait_for_url(origin + "/")
                                 expect(page.locator("#dashboardWorthValue")).to_be_visible()
                                 expect(page.locator("#cloudSpaceSelect")).to_have_value(str(personal))
+                                page.evaluate("""() => {
+                                    window.syntheticViolations = [];
+                                    document.addEventListener('securitypolicyviolation', event => {
+                                        window.syntheticViolations.push(event.effectiveDirective);
+                                    });
+                                    const script = document.createElement('script');
+                                    script.textContent = 'window.syntheticXss = true';
+                                    document.body.append(script);
+                                    const button = document.createElement('button');
+                                    button.type = 'button';
+                                    button.setAttribute('onclick', 'window.syntheticHandler = true');
+                                    document.body.append(button);
+                                    button.click();
+                                    button.remove();
+                                }""")
+                                page.wait_for_function("syntheticViolations.length >= 2")
+                                self.assertIsNone(page.evaluate("window.syntheticXss"))
+                                self.assertIsNone(page.evaluate("window.syntheticHandler"))
+                                self.assertIn("script-src-elem", page.evaluate("window.syntheticViolations"))
+                                self.assertIn("script-src-attr", page.evaluate("window.syntheticViolations"))
+                                self.assertEqual(page.evaluate("Chart.version"), "4.4.1")
                                 for space, amount, formatted in (
                                     (personal, 100, "100,00"), (shared, 200, "200,00")
                                 ):
