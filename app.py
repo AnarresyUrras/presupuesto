@@ -398,17 +398,23 @@ def parse_saldo_sheet(wb):
     return out
 
 
+def finite_import_amount(value):
+    if not math.isfinite(value):
+        raise ValueError("Non-finite imported amount")
+    return value
+
+
 def num(v):
     if isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
-        return float(v)
+        return finite_import_amount(float(v))
     if isinstance(v, str):
         s = re.sub(r'[€\s*]', '', v)
         if re.fullmatch(r'-?\d{1,3}(\.\d{3})+(,\d+)?', s):
-            return float(s.replace('.', '').replace(',', '.'))
+            return finite_import_amount(float(s.replace('.', '').replace(',', '.')))
         if re.fullmatch(r'-?\d+([.,]\d+)?', s):
-            return float(s.replace(',', '.'))
+            return finite_import_amount(float(s.replace(',', '.')))
     return None
 
 
@@ -617,8 +623,9 @@ class RequestHandlers:
                     rows, years, bal = parse_import(raw)
                 except Exception:
                     return self.out({'error': 'No se pudo leer el archivo XLSX o supera los límites permitidos.'}, status=400)
-                if not years and not bal:
-                    return self.out({'error': 'No encuentro hojas con nombre de año (2024, 2025...).'})
+                populated_years = {row[5].split(':', 1)[1] for row in rows}
+                if (not rows and not bal) or any(year not in populated_years for year in years):
+                    return self.out({'error': 'El archivo contiene hojas sin movimientos importables. No se han sustituido los datos.'}, status=400)
                 c.executemany("DELETE FROM tx WHERE source=?", [(f'resumen:{y}',) for y in years])
                 c.executemany("INSERT INTO tx(date,kind,category,concept,amount,source) VALUES(?,?,?,?,?,?)", rows)
                 if bal:
