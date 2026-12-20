@@ -274,7 +274,7 @@ async function api(p,o){
  headers.set('X-Space-ID',String(cloudContext.space));
  headers.set('X-CSRF-Token',cloudContext.csrf);
  const response=await fetch('/api/'+p,{...o,headers,cache:'no-store',credentials:'same-origin'});
- if(response.status===401){document.body.replaceChildren();location.replace('/login');throw Error('Sesión caducada');}
+ if(response.status===401){cloudContext=null;cloudSwitching=true;document.body.replaceChildren();location.replace('/login');throw Error('Sesión caducada');}
  if(response.status===403||(response.status===400&&(!o?.method||o.method==='GET'))){
   invalidateCloudPage('El acceso al espacio ya no está disponible.');
   throw Error('Acceso no disponible');
@@ -361,19 +361,19 @@ function cloudMembershipAction(action,body,message){
  $('#cloudMemberConfirmText').textContent=message;
  $('#cloudMemberConfirm').hidden=false;
  $('#cloudMemberConfirmYes').onclick=async()=>{
-  if(cloudMembershipBusy)return;
+  if(cloudMembershipBusy||cloudManagementPending)return;
   cloudMembershipBusy=true;$('#cloudMemberConfirm').hidden=true;
   try{
    await cloudManagementRequest('/api/spaces/'+action,{...body,space_id:cloudContext.space});
    if(action==='leave'){document.body.replaceChildren();location.reload();return;}
    await loadCloudMembership();
-  }catch(error){$('#cloudManagementStatus').textContent=error.message;}
+  }catch(error){const status=$('#cloudManagementStatus');if(status)status.textContent=error.message;}
   finally{cloudMembershipBusy=false;}
  };
 }
 async function inviteCloudMember(event){
  event.preventDefault();
- if(cloudMembershipBusy)return;
+ if(cloudMembershipBusy||cloudManagementPending)return;
  cloudMembershipBusy=true;
  const button=event.currentTarget.querySelector('button'),status=$('#cloudManagementStatus');
  button.disabled=true;
