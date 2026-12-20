@@ -1,6 +1,6 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
-import sqlite3, json, re, io, base64, os, subprocess, webbrowser, datetime, calendar, math
+import sqlite3, json, re, io, base64, os, subprocess, webbrowser, datetime, calendar, math, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -301,6 +301,37 @@ def sdate(v):
         return value if valid_date(value) else None
 
 
+MAX_XLSX_BYTES = 6 * 1024 * 1024
+MAX_XLSX_UNCOMPRESSED = 32 * 1024 * 1024
+MAX_XLSX_ENTRIES = 512
+
+
+def decode_workbook(value):
+    """Validate the encoded workbook and bound ZIP expansion before parsing."""
+    if not isinstance(value, str) or len(value) > 4 * ((MAX_XLSX_BYTES + 2) // 3):
+        raise ValueError("Invalid workbook size")
+    raw = base64.b64decode(value, validate=True)
+    if not raw or len(raw) > MAX_XLSX_BYTES:
+        raise ValueError("Invalid workbook size")
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        entries = archive.infolist()
+        names = {entry.filename for entry in entries}
+        if (len(entries) > MAX_XLSX_ENTRIES or len(names) != len(entries)
+                or not {"[Content_Types].xml", "xl/workbook.xml"} <= names
+                or sum(entry.file_size for entry in entries) > MAX_XLSX_UNCOMPRESSED
+                or any(entry.flag_bits & 1 for entry in entries)):
+            raise ValueError("Invalid workbook archive")
+        # Check actual expansion as well as the declared ZIP sizes.
+        total = 0
+        for entry in entries:
+            with archive.open(entry) as stream:
+                while chunk := stream.read(65536):
+                    total += len(chunk)
+                    if total > MAX_XLSX_UNCOMPRESSED:
+                        raise ValueError("Workbook expansion limit exceeded")
+    return raw
+
+
 def parse_saldo(data):
     """Hoja 'Saldo total': fila de fechas arriba, una fila por cuenta."""
     from openpyxl import load_workbook
@@ -539,10 +570,10 @@ class RequestHandlers:
                 return self.out({'ok': 1, 'updated': len(rows)})
             elif p == '/api/import':
                 try:
-                    raw = base64.b64decode(b['data'])
+                    raw = decode_workbook(b['data'])
                     rows, years, bal = *parse(raw), parse_saldo(raw)
-                except Exception as e:
-                    return self.out({'error': f'No se pudo leer el archivo (¿es .xlsx?): {e}'})
+                except Exception:
+                    return self.out({'error': 'No se pudo leer el archivo XLSX o supera los límites permitidos.'}, status=400)
                 if not years and not bal:
                     return self.out({'error': 'No encuentro hojas con nombre de año (2024, 2025...).'})
                 c.executemany("DELETE FROM tx WHERE source=?", [(f'resumen:{y}',) for y in years])
