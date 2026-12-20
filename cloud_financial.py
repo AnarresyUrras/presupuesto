@@ -33,6 +33,8 @@ def handle_financial(request, environ, method, path):
         return request.out({"error": "Unknown financial route"}, status=404)
     if environ.get("wsgi.url_scheme") != "https":
         return request.out({"error": "HTTPS required"}, status=403)
+    if method != "GET" and environ.get("QUERY_STRING"):
+        return request.out({"error": "Query parameters are not allowed for writes"}, status=400)
     if method != "GET":
         origin = os.environ.get("PRESUPUESTO_ORIGIN")
         if not origin or not origin.startswith("https://") or environ.get("HTTP_ORIGIN") != origin:
