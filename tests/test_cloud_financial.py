@@ -14,6 +14,7 @@ from invitations import InvitationStore
 from account_tokens import AccountTokenStore
 from openpyxl import Workbook
 from wsgi import application
+from cloud_financial import GET_ROUTES, POST_ROUTES
 
 
 class CloudFinancialTests(unittest.TestCase):
@@ -224,3 +225,17 @@ class CloudFinancialTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     with self.store.authorized_financial_space(token, space):
                         self.fail("Revoked access was authorized")
+
+    def test_all_financial_routes_require_space_membership(self):
+        routes = [("GET", path) for path in sorted(GET_ROUTES)]
+        routes += [("POST", path) for path in sorted(POST_ROUTES)]
+        routes += [("PUT", "/api/tx/1")]
+        routes += [("DELETE", "/api/" + resource + "/1")
+                   for resource in ("tx", "balance", "rule", "goal", "rec", "valuation")]
+        with patch("cloud_financial.provision_space_database") as provision:
+            for method, path in routes:
+                with self.subTest(method=method, path=path):
+                    status, _ = self.request(method, path, self.personal[1], body={})
+                    self.assertEqual(status, 400)
+            provision.assert_not_called()
+        self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())
