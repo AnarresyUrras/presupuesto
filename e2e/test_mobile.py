@@ -68,6 +68,27 @@ class MobileE2E(unittest.TestCase):
                 expect(page.locator("#i")).to_be_visible()
                 page.close()
 
+    def test_stored_movement_html_is_rendered_as_text(self):
+        page = self.page(390)
+        payload = '<img src=x onerror="window.syntheticXss=1">'
+        page.get_by_role("button", name="Movimientos", exact=True).click()
+        page.get_by_role("button", name="Nuevo movimiento").click()
+        page.locator("#fk").select_option("ingreso")
+        page.locator("#fn").fill(payload)
+        page.locator("#fc").fill("Synthetic category")
+        page.locator("#fx").fill("Synthetic account")
+        page.locator("#fa").fill("10")
+        page.get_by_role("button", name="Guardar movimiento").click()
+        expect(page.locator("#tb")).to_contain_text(payload)
+        page.reload()
+        page.get_by_role("button", name="Movimientos", exact=True).click()
+        expect(page.locator("#tb")).to_contain_text(payload)
+        expect(page.locator("#tb img")).to_have_count(0)
+        page.locator("#tb .movement-item").filter(has_text=payload).click()
+        expect(page.locator("#movementDetailBody")).to_contain_text(payload)
+        expect(page.locator("#movementDetailBody img")).to_have_count(0)
+        self.assertIsNone(page.evaluate("window.syntheticXss"))
+
     def test_dashboard_monthly_overview(self):
         page = self.page(360)
         expect(page.locator("#dashboardWorthValue")).to_contain_text("0,00")
