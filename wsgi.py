@@ -84,7 +84,7 @@ def serve_account_page(request, filename):
     request.send_header(
         "Content-Security-Policy",
         f"default-src 'none'; script-src 'nonce-{nonce}'; "
-        "style-src 'unsafe-inline'; connect-src 'self'; "
+        "style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; "
         "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )
 
