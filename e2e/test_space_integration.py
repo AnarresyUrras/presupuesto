@@ -3,6 +3,7 @@ import os
 import ssl
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +13,16 @@ import trustme
 from playwright.sync_api import sync_playwright, expect
 from invitations import InvitationStore
 from wsgi import application
+
+
+def wait_for_condition(page, expression, timeout=10):
+    """Poll via privileged evaluation, not the page's CSP-restricted eval."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if page.evaluate(expression):
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"Condition not met: {expression}")
 
 
 class SpaceIntegration(unittest.TestCase):
@@ -73,7 +84,7 @@ class SpaceIntegration(unittest.TestCase):
                                     button.click();
                                     button.remove();
                                 }""")
-                                page.wait_for_function("() => syntheticViolations.length >= 2")
+                                wait_for_condition(page, "() => syntheticViolations.length >= 2")
                                 self.assertIsNone(page.evaluate("window.syntheticXss"))
                                 self.assertIsNone(page.evaluate("window.syntheticHandler"))
                                 page.locator("#email").fill("alice@example.test")
@@ -97,7 +108,7 @@ class SpaceIntegration(unittest.TestCase):
                                     button.click();
                                     button.remove();
                                 }""")
-                                page.wait_for_function("() => syntheticViolations.length >= 2")
+                                wait_for_condition(page, "() => syntheticViolations.length >= 2")
                                 self.assertIsNone(page.evaluate("window.syntheticXss"))
                                 self.assertIsNone(page.evaluate("window.syntheticHandler"))
                                 self.assertIn("script-src-elem", page.evaluate("window.syntheticViolations"))
@@ -106,7 +117,7 @@ class SpaceIntegration(unittest.TestCase):
                                 for space, amount, formatted in (
                                     (personal, 100, "100,00"), (shared, 200, "200,00")
                                 ):
-                                    page.wait_for_function("() => cloudPending === 0")
+                                    wait_for_condition(page, "() => cloudPending === 0")
                                     if page.locator("#cloudSpaceSelect").input_value() != str(space):
                                         page.locator("#cloudSpaceSelect").select_option(str(space))
                                         expect(page.locator("#cloudSpaceSelect")).to_have_value(str(space))
@@ -122,11 +133,11 @@ class SpaceIntegration(unittest.TestCase):
                                     expect(page.locator("#tb")).to_contain_text("Synthetic income")
                                     page.get_by_role("button", name="Inicio", exact=True).click()
                                     expect(page.locator("#dashboardIncome")).to_contain_text(formatted)
-                                page.wait_for_function("() => cloudPending === 0")
+                                wait_for_condition(page, "() => cloudPending === 0")
                                 page.locator("#cloudSpaceSelect").select_option(str(personal))
                                 expect(page.locator("#cloudSpaceSelect")).to_have_value(str(personal))
                                 expect(page.locator("#dashboardIncome")).to_contain_text("100,00")
-                                page.wait_for_function("() => cloudPending === 0")
+                                wait_for_condition(page, "() => cloudPending === 0")
                                 page.locator("#cloudSpaceSelect").select_option(str(shared))
                                 expect(page.locator("#dashboardIncome")).to_contain_text("200,00")
                                 page.get_by_role("button", name="Gestionar espacios").click()
@@ -151,7 +162,7 @@ class SpaceIntegration(unittest.TestCase):
                                 expect(guest_page.locator("#status")).to_contain_text("Invitación aceptada")
                                 guest_page.goto(origin + "/")
                                 expect(guest_page.locator("#cloudSpaceSelect")).to_be_visible()
-                                guest_page.wait_for_function("() => cloudPending === 0")
+                                wait_for_condition(guest_page, "() => cloudPending === 0")
                                 guest_page.locator("#cloudSpaceSelect").select_option(str(shared))
                                 expect(guest_page.locator("#dashboardIncome")).to_contain_text("200,00")
                                 page.get_by_role("button", name="Cerrar", exact=True).click()
