@@ -12,6 +12,7 @@ class SpaceUI(unittest.TestCase):
             encoding="utf-8").replace("<html", '<html data-cloud="true"', 1)
         active = 1
         requests = []
+        reject_switch = False
 
         def respond(route):
             nonlocal active
@@ -28,6 +29,10 @@ class SpaceUI(unittest.TestCase):
                     {"id": 2, "kind": "shared", "name": "Shared"}]}
             elif path == "/api/spaces/active":
                 self.assertEqual(request.headers.get("x-csrf-token"), "synthetic-token")
+                if reject_switch:
+                    route.fulfill(status=503, content_type="application/json",
+                                  body=json.dumps({"error": "Unavailable"}))
+                    return
                 active = request.post_data_json["space_id"]
                 result = {"active_space_id": active}
             elif path.startswith("/api/"):
@@ -61,6 +66,35 @@ class SpaceUI(unittest.TestCase):
                 requests.clear()
                 first.evaluate("api('summary')")
                 self.assertIn(("1", "synthetic-token"), requests)
+                requests.clear()
+                second.evaluate("api('summary')")
+                self.assertIn(("2", "synthetic-token"), requests)
+
+                # Hold a real browser fetch until the selector has rejected switching.
+                second.wait_for_function("cloudPending === 0")
+                second.evaluate("""() => {
+                    const original = window.fetch;
+                    window.fetch = (...args) => new Promise(resolve => {
+                        window.releasePending = () => resolve(original(...args));
+                    });
+                    window.pendingSummary = api('summary');
+                }""")
+                second.locator("#cloudSpaceSelect").select_option("1")
+                expect(second.locator("#cloudSpaceError")).to_be_visible()
+                expect(second.locator("#cloudSpaceSelect")).to_have_value("2")
+                self.assertEqual(active, 2)
+                second.evaluate("async () => { releasePending(); await pendingSummary; }")
+                second.reload()
+                expect(second.locator("#dashboardWorthValue")).to_be_visible()
+                second.wait_for_function("cloudPending === 0")
+
+                reject_switch = True
+                second.locator("#cloudSpaceSelect").select_option("1")
+                expect(second.locator("#cloudSpaceError")).to_contain_text(
+                    "No se pudo cambiar de espacio")
+                expect(second.locator("#cloudSpaceSelect")).to_have_value("2")
+                expect(second.locator("#cloudSpaceSelect")).to_be_enabled()
+                self.assertEqual(active, 2)
                 requests.clear()
                 second.evaluate("api('summary')")
                 self.assertIn(("2", "synthetic-token"), requests)
