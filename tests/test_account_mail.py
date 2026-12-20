@@ -2,7 +2,9 @@ import json
 import unittest
 from unittest.mock import patch
 from urllib.error import URLError
-from account_mail import send_account_email
+from account_mail import send_account_email, NoRedirectHandler
+from urllib.request import Request
+from urllib.error import HTTPError
 
 
 class AccountMailTests(unittest.TestCase):
@@ -59,3 +61,20 @@ class AccountMailTests(unittest.TestCase):
         self.assertIn("https://example.test/invite#token=synthetic-token", payload["textContent"])
         self.assertIn("siete días", payload["textContent"])
         self.assertIn("invitado", payload["subject"])
+
+    def test_redirect_handler_rejects_all_redirects(self):
+        handler = NoRedirectHandler()
+        request = Request("https://api.brevo.com/v3/smtp/email",
+                          data=b"synthetic", headers={"api-key": "synthetic-key"})
+        for code in (301, 302, 303, 307, 308):
+            with self.subTest(code=code):
+                self.assertIsNone(handler.redirect_request(
+                    request, None, code, "Redirect", {},
+                    "https://other.example.test/"))
+
+    @patch("account_mail.urlopen", side_effect=HTTPError(
+        "https://api.brevo.com/v3/smtp/email", 302, "Redirect", {}, None))
+    def test_redirect_response_is_generic_failure(self, send):
+        with self.assertRaisesRegex(RuntimeError, "^Mail delivery unavailable$"):
+            send_account_email("alice@example.test", "synthetic-token", "reset")
+        send.assert_called_once()
