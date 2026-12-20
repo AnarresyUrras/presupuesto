@@ -130,10 +130,35 @@ table{font-size:14px}
 #wealthChart svg{width:100%;height:100px}.wealth-allocation-bar{height:12px;border-radius:8px;background:#292c34;overflow:hidden;margin:12px 0}.wealth-allocation-bar i{display:block;height:100%;background:#c6a15a}#pa small,#pl small{display:block}
 #goalForm{position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;background:var(--bg);padding:16px;overflow:auto}#goalForm label,#goalAdjust label{display:grid;gap:6px;width:100%}#goalForm input,#goalForm select,#goalAdjust input,#goalAdjust select{width:100%;min-height:44px}#goalAdjust,#goalDelete{width:min(90%,420px);border:1px solid var(--bd);border-radius:16px;padding:20px}
 .settings-group{padding:0;overflow:hidden}.settings-item{display:flex;align-items:center;text-align:left;gap:14px;width:100%;min-height:64px;padding:12px 16px;border:0;border-bottom:1px solid #dedfe3;background:transparent;color:inherit;font:inherit;cursor:pointer}.settings-item:last-child{border-bottom:0}.settings-item span:nth-child(2){flex:1;min-width:0}.settings-item small{display:block;color:#60636e;margin-top:3px}.settings-icon{font-size:23px;color:#957438;width:28px;text-align:center}.settings-panel .row{flex-wrap:wrap}.settings-panel input,.settings-panel select{max-width:100%;min-width:0}
+#cloudSpaceBar{margin:0 0 12px;padding:12px;border-radius:12px;background:#eee7d7;color:#292c34}
+#cloudSpaceBar select{width:100%;min-height:44px;margin-top:4px}
+#cloudSpaceError{color:#b44b53;margin:4px 0}
 </style></head><body>
 <nav aria-label="Navegación principal"><button id="t-d" onclick="tab('d')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/></svg><span>Inicio</span></button><button id="t-m" onclick="tab('m')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"/></svg><span>Movimientos</span></button><button id="t-b" onclick="tab('b')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-5 5h2"/></svg><span>Presupuesto</span></button><button id="t-p" onclick="tab('p')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18M7 15l5-5 4 3 5-7"/></svg><span>Patrimonio</span></button><button id="t-i" onclick="tab('i')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Más</span></button></nav>
 
 <main>
+<div id="cloudSpaceBar" hidden><label for="cloudSpaceSelect">Espacio activo</label><select id="cloudSpaceSelect" onchange="switchCloudSpace()"></select><p id="cloudSpaceError" role="alert" hidden></p><button class="b" type="button" onclick="openCloudManagement()">Gestionar espacios</button></div>
+<dialog id="cloudManagement" aria-labelledby="cloudManagementTitle">
+ <div class="movement-heading"><h2 id="cloudManagementTitle">Gestionar espacios</h2><button class="b" type="button" onclick="this.closest('dialog').close()" aria-label="Cerrar">✕</button></div>
+ <form id="cloudCreateForm" onsubmit="createCloudSpace(event)">
+  <label for="cloudSpaceName">Nombre del nuevo espacio compartido</label>
+  <input id="cloudSpaceName" required maxlength="100" autocomplete="off">
+  <button class="b" type="submit">Crear espacio</button>
+ </form>
+ <div id="cloudMembership" hidden>
+ <h3>Miembros del espacio activo</h3>
+ <div id="cloudMemberList"></div>
+ <div id="cloudInvitationList"></div>
+ <form id="cloudInviteForm" hidden onsubmit="inviteCloudMember(event)">
+  <label for="cloudInviteEmail">Correo electrónico</label>
+  <input id="cloudInviteEmail" type="email" required maxlength="254">
+  <button class="b" type="submit">Enviar invitación</button>
+ </form>
+ <button id="cloudLeave" class="b" hidden onclick="cloudMembershipAction('leave',{},'¿Abandonar este espacio?')">Abandonar espacio</button>
+ <div id="cloudMemberConfirm" hidden><p id="cloudMemberConfirmText"></p><button class="b" id="cloudMemberConfirmYes">Confirmar</button><button class="b" onclick="$('#cloudMemberConfirm').hidden=true">Cancelar</button></div>
+ </div>
+ <p id="cloudManagementStatus" role="status"></p><button class="b" type="button" id="cloudLogout" onclick="logoutCloud()">Cerrar sesión</button>
+</dialog>
 <section id="d" hidden aria-labelledby="heading-d">
  <div class="movement-heading"><h1 id="heading-d">Resumen</h1><button class="b" onclick="dashboardNewMovement()" aria-label="Registrar movimiento">+</button></div>
  <div class="row movement-month"><button class="b" onclick="shiftDashboardMonth(-1)" aria-label="Mes anterior">‹</button><input id="dashboardMonth" type="month" aria-label="Mes del resumen" onchange="dash()"><button class="b" onclick="shiftDashboardMonth(1)" aria-label="Mes siguiente">›</button></div>
@@ -223,7 +248,172 @@ table{font-size:14px}
 </main>
 
 <script>
-const $=s=>document.querySelector(s),api=(p,o)=>fetch('/api/'+p,o).then(r=>r.json());
+const $=s=>document.querySelector(s);
+const cloudMode=document.documentElement.dataset.cloud==='true';
+let cloudContext=null;
+let cloudSwitching=false,cloudPending=0;
+function invalidateCloudPage(message){
+ cloudContext=null;cloudSwitching=true;
+ document.body.replaceChildren();
+ const notice=document.createElement('p'),link=document.createElement('a');
+ notice.textContent=message;link.href='/';link.textContent='Volver a cargar';
+ document.body.append(notice,link);
+}
+if(cloudMode){
+ window.addEventListener('pagehide',event=>{
+  if(event.persisted)invalidateCloudPage('Comprueba de nuevo tu sesión.');
+ });
+ window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+}
+async function api(p,o){
+ if(!cloudMode)return fetch('/api/'+p,o).then(r=>r.json());
+ if(!cloudContext||cloudSwitching)throw Error('Espacio no disponible');
+ cloudPending++;
+ try{
+ const headers=new Headers(o?.headers);
+ headers.set('X-Space-ID',String(cloudContext.space));
+ headers.set('X-CSRF-Token',cloudContext.csrf);
+ const response=await fetch('/api/'+p,{...o,headers,cache:'no-store',credentials:'same-origin'});
+ if(response.status===401){cloudContext=null;cloudSwitching=true;document.body.replaceChildren();location.replace('/login');throw Error('Sesión caducada');}
+ if(response.status===403||(response.status===400&&(!o?.method||o.method==='GET'))){
+  invalidateCloudPage('El acceso al espacio ya no está disponible.');
+  throw Error('Acceso no disponible');
+ }
+ const result=await response.json();
+ if(!response.ok&&(!o?.method||o.method==='GET'))throw Error(result.error||'Acceso no disponible');
+ return result;
+ }finally{cloudPending--;}
+}
+async function switchCloudSpace(){
+ const selector=$('#cloudSpaceSelect'),error=$('#cloudSpaceError');
+ const target=Number(selector.value);
+ if(!cloudContext||cloudSwitching||target===cloudContext.space)return;
+ if(cloudPending||cloudManagementPending||cloudMembershipBusy||document.querySelector('dialog[open]')){selector.value=String(cloudContext.space);error.textContent='Espera a que terminen las operaciones y cierra los formularios.';error.hidden=false;return;}
+ cloudSwitching=true;
+ selector.disabled=true;error.hidden=true;
+ document.querySelectorAll('main > section, nav').forEach(element=>{element.inert=true;element.style.visibility='hidden';});
+ try{
+  const response=await fetch('/api/spaces/active',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':cloudContext.csrf},body:JSON.stringify({space_id:target})});
+  if(!response.ok)throw Error('No se pudo cambiar de espacio');
+  const result=await response.json();
+  if(result.active_space_id!==target)throw Error('No se pudo confirmar el espacio');
+  document.body.replaceChildren();
+  location.reload();
+ }catch(e){cloudSwitching=false;document.querySelectorAll('main > section, nav').forEach(element=>{element.inert=false;element.style.visibility='';});selector.value=String(cloudContext.space);selector.disabled=false;error.textContent=e.message;error.hidden=false;}
+}
+function openCloudManagement(){
+ if(!cloudContext||cloudSwitching)return;
+ $('#cloudManagementStatus').textContent='';
+ if(cloudManagementPending||cloudMembershipBusy)return;
+ $('#cloudManagement').showModal();
+ loadCloudMembership();
+}
+let cloudManagementPending=0;
+async function cloudManagementRequest(path,body){
+ if(!cloudContext||cloudSwitching)throw Error('Espacio no disponible');
+ cloudManagementPending++;
+ try{
+ const response=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':cloudContext.csrf},body:JSON.stringify(body)});
+ if(response.status===401){document.body.replaceChildren();location.replace('/login');throw Error('Sesión caducada');}
+ if(!response.ok)throw Error('No se pudo completar la operación');
+ return await response.json();
+ }finally{cloudManagementPending--;}
+}
+async function logoutCloud(){
+ const status=$('#cloudManagementStatus'),button=$('#cloudLogout');
+ if(cloudPending||cloudManagementPending||cloudMembershipBusy||cloudSwitching){status.textContent='Espera a que terminen las operaciones.';return;}
+ button.disabled=true;
+ try{
+  await cloudManagementRequest('/logout',{});
+  document.body.replaceChildren();location.replace('/login');
+ }catch(error){status.textContent=error.message;button.disabled=false;}
+}
+let cloudMembershipBusy=false;
+async function loadCloudMembership(){
+ const panel=$('#cloudMembership'),status=$('#cloudManagementStatus');
+ panel.hidden=true;
+ $('#cloudMemberConfirm').hidden=true;
+ if(cloudContext.kind!=='shared')return;
+ try{
+  const result=await cloudManagementRequest('/api/spaces/members',{space_id:cloudContext.space});
+  const owner=result.role==='owner';
+  $('#cloudInviteForm').hidden=!owner;
+  $('#cloudLeave').hidden=result.role!=='member';
+  for(const [id,items,action,label] of [
+   ['cloudMemberList',result.members||[],'remove-member','Eliminar miembro'],
+   ['cloudInvitationList',result.invitations||[],'revoke','Revocar invitación']
+  ]){
+   const list=$('#'+id);list.replaceChildren();
+   if(!owner)continue;
+   const heading=document.createElement('h4');heading.textContent=id==='cloudMemberList'?'Miembros':'Invitaciones pendientes';list.append(heading);
+   for(const item of items){
+    const row=document.createElement('div'),button=document.createElement('button'),email=document.createElement('span');
+    email.textContent=item.email;button.type='button';button.className='b';button.textContent=label;
+    button.onclick=()=>cloudMembershipAction(action,action==='revoke'?{email:item.email}:{member_id:item.id},label+': '+item.email+'?');
+    row.append(email,button);list.append(row);
+   }
+  }
+  panel.hidden=false;
+ }catch(error){status.textContent=error.message;}
+}
+function cloudMembershipAction(action,body,message){
+ if(cloudMembershipBusy||cloudManagementPending)return;
+ $('#cloudMemberConfirmText').textContent=message;
+ $('#cloudMemberConfirm').hidden=false;
+ $('#cloudMemberConfirmYes').onclick=async()=>{
+  if(cloudMembershipBusy||cloudManagementPending)return;
+  cloudMembershipBusy=true;$('#cloudMemberConfirm').hidden=true;
+  try{
+   await cloudManagementRequest('/api/spaces/'+action,{...body,space_id:cloudContext.space});
+   if(action==='leave'){document.body.replaceChildren();location.reload();return;}
+   await loadCloudMembership();
+  }catch(error){const status=$('#cloudManagementStatus');if(status)status.textContent=error.message;}
+  finally{cloudMembershipBusy=false;}
+ };
+}
+async function inviteCloudMember(event){
+ event.preventDefault();
+ if(cloudMembershipBusy||cloudManagementPending)return;
+ cloudMembershipBusy=true;
+ const button=event.currentTarget.querySelector('button'),status=$('#cloudManagementStatus');
+ button.disabled=true;
+ try{
+  await cloudManagementRequest('/api/spaces/invite',{space_id:cloudContext.space,email:$('#cloudInviteEmail').value.trim()});
+  $('#cloudInviteEmail').value='';status.textContent='Invitación enviada.';
+  await loadCloudMembership();
+ }catch(error){status.textContent=error.message;}
+ finally{cloudMembershipBusy=false;button.disabled=false;}
+}
+async function createCloudSpace(event){
+ event.preventDefault();
+ const form=event.currentTarget,button=form.querySelector('button[type=submit]'),status=$('#cloudManagementStatus');
+ const name=$('#cloudSpaceName').value.trim();
+ if(!name||button.disabled||cloudManagementPending||cloudMembershipBusy||cloudPending)return;
+ button.disabled=true;
+ try{
+  await cloudManagementRequest('/api/spaces',{name});
+  document.body.replaceChildren();
+  location.reload();
+ }catch(error){status.textContent=error.message;button.disabled=false;}
+}
+async function initializeFinancialUi(){
+ if(cloudMode){
+  const sessionResponse=await fetch('/session',{cache:'no-store',credentials:'same-origin'});
+  if(!sessionResponse.ok)throw Error('No se pudo comprobar la sesión');
+  const session=await sessionResponse.json();
+  if(!session.authenticated){location.replace('/login');return;}
+  const response=await fetch('/api/spaces',{cache:'no-store',credentials:'same-origin'});
+  if(!response.ok)throw Error('No se pudieron cargar los espacios');
+  const snapshot=await response.json();
+  if(typeof session.csrf!=='string'||!session.csrf||!Number.isSafeInteger(snapshot.active_space_id)||snapshot.active_space_id<=0||!Array.isArray(snapshot.spaces)||!snapshot.spaces.some(s=>s.id===snapshot.active_space_id))throw Error('Espacio no disponible');
+  cloudContext=Object.freeze({space:snapshot.active_space_id,csrf:session.csrf,kind:snapshot.spaces.find(s=>s.id===snapshot.active_space_id).kind});
+  const selector=$('#cloudSpaceSelect');
+  selector.replaceChildren(...snapshot.spaces.map(space=>new Option(space.kind==='personal'?'Personal':space.name+' · Compartido',String(space.id))));
+  selector.value=String(cloudContext.space);
+  $('#cloudSpaceBar').hidden=false;
+ }
+ movementAccounts();tab('d');
+}
 const J=(m,b)=>({method:m,headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 const eur=n=>n.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -404,5 +594,5 @@ async function recs(){recurringAccounts();accsel();const R=await api('rec');
   +(R.length?`<p class="mu">Al mes: ingresos ${eur(t('ingreso'))} · gastos ${eur(t('gasto'))} · ahorro ${eur(t('ahorro'))}</p>`:'');}
 async function addRec(){const b={kind:$('#rk').value,category:$('#rg').value.trim()||'Sin categoría',concept:$('#rn').value.trim(),amount:parseFloat($('#ra').value.replace(',','.')),day:parseInt($('#rd').value)||1,account:$('#rx').value.trim(),dest:$('#rk').value==='ahorro'?$('#ry').value.trim():'',start:$('#rs').value};
  const error=accountError(b);if(error){$('#recerror').textContent=error;return;}if(!b.concept||!(b.amount>0))return;const result=await Q('rec',b);if(result?.error){$('#recerror').textContent=result.error;return;}$('#recerror').textContent='';$('#rn').value=$('#ra').value=$('#ry').value='';$('#rk').closest('details').open=false;recs();}
-movementAccounts();tab('d');
+initializeFinancialUi().catch(error=>{document.body.replaceChildren();const message=document.createElement('p');message.textContent=error.message;document.body.append(message);});
 </script><script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Service worker registration failed', error)); }</script></body></html>

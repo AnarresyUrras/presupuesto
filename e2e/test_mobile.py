@@ -20,6 +20,7 @@ class MobileE2E(unittest.TestCase):
         self.addCleanup(db_patch.stop)
         app.init()
         server = ThreadingHTTPServer(("127.0.0.1", 0), app.H)
+        self.server = server
         self.addCleanup(server.server_close)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -176,9 +177,6 @@ class MobileE2E(unittest.TestCase):
         self.assert_no_overflow(page)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_settings_navigation_and_cancel_destructive_actions(self):
         page = self.page(360)
         page.get_by_role("button", name="Más", exact=True).click()
@@ -222,9 +220,19 @@ if __name__ == "__main__":
             return (await cache.keys()).map(request => new URL(request.url).pathname);
         }""")
         self.assertEqual(paths, ["/offline.html"])
-        page.context.set_offline(True)
+        self.server.shutdown()
+        self.server.server_close()
         page.reload()
         expect(page.get_by_role("heading", name="Sin conexión")).to_be_visible()
-        page.context.set_offline(False)
+        restarted = ThreadingHTTPServer(("127.0.0.1", self.server.server_port), app.H)
+        self.addCleanup(restarted.server_close)
+        thread = threading.Thread(target=restarted.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(restarted.shutdown)
         page.get_by_role("button", name="Reintentar").click()
         expect(page.locator("main")).to_be_visible()
+
+
+if __name__ == "__main__":
+    unittest.main()
