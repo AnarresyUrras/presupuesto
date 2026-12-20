@@ -252,6 +252,19 @@ const $=s=>document.querySelector(s);
 const cloudMode=document.documentElement.dataset.cloud==='true';
 let cloudContext=null;
 let cloudSwitching=false,cloudPending=0;
+function invalidateCloudPage(message){
+ cloudContext=null;cloudSwitching=true;
+ document.body.replaceChildren();
+ const notice=document.createElement('p'),link=document.createElement('a');
+ notice.textContent=message;link.href='/';link.textContent='Volver a cargar';
+ document.body.append(notice,link);
+}
+if(cloudMode){
+ window.addEventListener('pagehide',event=>{
+  if(event.persisted)invalidateCloudPage('Comprueba de nuevo tu sesión.');
+ });
+ window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+}
 async function api(p,o){
  if(!cloudMode)return fetch('/api/'+p,o).then(r=>r.json());
  if(!cloudContext||cloudSwitching)throw Error('Espacio no disponible');
@@ -262,6 +275,10 @@ async function api(p,o){
  headers.set('X-CSRF-Token',cloudContext.csrf);
  const response=await fetch('/api/'+p,{...o,headers,cache:'no-store',credentials:'same-origin'});
  if(response.status===401){document.body.replaceChildren();location.replace('/login');throw Error('Sesión caducada');}
+ if(response.status===403||(response.status===400&&(!o?.method||o.method==='GET'))){
+  invalidateCloudPage('El acceso al espacio ya no está disponible.');
+  throw Error('Acceso no disponible');
+ }
  const result=await response.json();
  if(!response.ok&&(!o?.method||o.method==='GET'))throw Error(result.error||'Acceso no disponible');
  return result;
@@ -274,7 +291,7 @@ async function switchCloudSpace(){
  if(cloudPending||cloudManagementPending||cloudMembershipBusy||document.querySelector('dialog[open]')){selector.value=String(cloudContext.space);error.textContent='Espera a que terminen las operaciones y cierra los formularios.';error.hidden=false;return;}
  cloudSwitching=true;
  selector.disabled=true;error.hidden=true;
- document.querySelectorAll('main > section, nav').forEach(element=>element.inert=true);
+ document.querySelectorAll('main > section, nav').forEach(element=>{element.inert=true;element.style.visibility='hidden';});
  try{
   const response=await fetch('/api/spaces/active',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':cloudContext.csrf},body:JSON.stringify({space_id:target})});
   if(!response.ok)throw Error('No se pudo cambiar de espacio');
@@ -282,7 +299,7 @@ async function switchCloudSpace(){
   if(result.active_space_id!==target)throw Error('No se pudo confirmar el espacio');
   document.body.replaceChildren();
   location.reload();
- }catch(e){cloudSwitching=false;document.querySelectorAll('main > section, nav').forEach(element=>element.inert=false);selector.value=String(cloudContext.space);selector.disabled=false;error.textContent=e.message;error.hidden=false;}
+ }catch(e){cloudSwitching=false;document.querySelectorAll('main > section, nav').forEach(element=>{element.inert=false;element.style.visibility='';});selector.value=String(cloudContext.space);selector.disabled=false;error.textContent=e.message;error.hidden=false;}
 }
 function openCloudManagement(){
  if(!cloudContext||cloudSwitching)return;
@@ -388,7 +405,7 @@ async function initializeFinancialUi(){
   const response=await fetch('/api/spaces',{cache:'no-store',credentials:'same-origin'});
   if(!response.ok)throw Error('No se pudieron cargar los espacios');
   const snapshot=await response.json();
-  if(!Array.isArray(snapshot.spaces)||!snapshot.spaces.some(s=>s.id===snapshot.active_space_id))throw Error('Espacio no disponible');
+  if(typeof session.csrf!=='string'||!session.csrf||!Number.isSafeInteger(snapshot.active_space_id)||snapshot.active_space_id<=0||!Array.isArray(snapshot.spaces)||!snapshot.spaces.some(s=>s.id===snapshot.active_space_id))throw Error('Espacio no disponible');
   cloudContext=Object.freeze({space:snapshot.active_space_id,csrf:session.csrf,kind:snapshot.spaces.find(s=>s.id===snapshot.active_space_id).kind});
   const selector=$('#cloudSpaceSelect');
   selector.replaceChildren(...snapshot.spaces.map(space=>new Option(space.kind==='personal'?'Personal':space.name+' · Compartido',String(space.id))));
