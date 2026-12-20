@@ -137,7 +137,16 @@ table{font-size:14px}
 <nav aria-label="Navegación principal"><button id="t-d" onclick="tab('d')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/></svg><span>Inicio</span></button><button id="t-m" onclick="tab('m')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"/></svg><span>Movimientos</span></button><button id="t-b" onclick="tab('b')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-5 5h2"/></svg><span>Presupuesto</span></button><button id="t-p" onclick="tab('p')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18M7 15l5-5 4 3 5-7"/></svg><span>Patrimonio</span></button><button id="t-i" onclick="tab('i')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Más</span></button></nav>
 
 <main>
-<div id="cloudSpaceBar" hidden><label for="cloudSpaceSelect">Espacio activo</label><select id="cloudSpaceSelect" onchange="switchCloudSpace()"></select><p id="cloudSpaceError" role="alert" hidden></p></div>
+<div id="cloudSpaceBar" hidden><label for="cloudSpaceSelect">Espacio activo</label><select id="cloudSpaceSelect" onchange="switchCloudSpace()"></select><p id="cloudSpaceError" role="alert" hidden></p><button class="b" type="button" onclick="openCloudManagement()">Gestionar espacios</button></div>
+<dialog id="cloudManagement" aria-labelledby="cloudManagementTitle">
+ <div class="movement-heading"><h2 id="cloudManagementTitle">Gestionar espacios</h2><button class="b" type="button" onclick="this.closest('dialog').close()" aria-label="Cerrar">✕</button></div>
+ <form id="cloudCreateForm" onsubmit="createCloudSpace(event)">
+  <label for="cloudSpaceName">Nombre del nuevo espacio compartido</label>
+  <input id="cloudSpaceName" required maxlength="100" autocomplete="off">
+  <button class="b" type="submit">Crear espacio</button>
+ </form>
+ <p id="cloudManagementStatus" role="status"></p>
+</dialog>
 <section id="d" hidden aria-labelledby="heading-d">
  <div class="movement-heading"><h1 id="heading-d">Resumen</h1><button class="b" onclick="dashboardNewMovement()" aria-label="Registrar movimiento">+</button></div>
  <div class="row movement-month"><button class="b" onclick="shiftDashboardMonth(-1)" aria-label="Mes anterior">‹</button><input id="dashboardMonth" type="month" aria-label="Mes del resumen" onchange="dash()"><button class="b" onclick="shiftDashboardMonth(1)" aria-label="Mes siguiente">›</button></div>
@@ -262,6 +271,30 @@ async function switchCloudSpace(){
   document.body.replaceChildren();
   location.reload();
  }catch(e){cloudSwitching=false;document.querySelectorAll('main > section, nav').forEach(element=>element.inert=false);selector.value=String(cloudContext.space);selector.disabled=false;error.textContent=e.message;error.hidden=false;}
+}
+function openCloudManagement(){
+ if(!cloudContext||cloudSwitching)return;
+ $('#cloudManagementStatus').textContent='';
+ $('#cloudManagement').showModal();
+}
+async function cloudManagementRequest(path,body){
+ if(!cloudContext||cloudSwitching)throw Error('Espacio no disponible');
+ const response=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':cloudContext.csrf},body:JSON.stringify(body)});
+ if(response.status===401){document.body.replaceChildren();location.replace('/login');throw Error('Sesión caducada');}
+ if(!response.ok)throw Error('No se pudo completar la operación');
+ return response.json();
+}
+async function createCloudSpace(event){
+ event.preventDefault();
+ const form=event.currentTarget,button=form.querySelector('button[type=submit]'),status=$('#cloudManagementStatus');
+ const name=$('#cloudSpaceName').value.trim();
+ if(!name||button.disabled)return;
+ button.disabled=true;
+ try{
+  await cloudManagementRequest('/api/spaces',{name});
+  document.body.replaceChildren();
+  location.reload();
+ }catch(error){status.textContent=error.message;button.disabled=false;}
 }
 async function initializeFinancialUi(){
  if(cloudMode){
