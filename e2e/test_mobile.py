@@ -115,6 +115,43 @@ class MobileE2E(unittest.TestCase):
         expect(page.locator("#cs img, #dl img")).to_have_count(0)
         self.assertIsNone(page.evaluate("window.syntheticXss"))
 
+    def test_chartjs_is_local_and_works_without_external_network(self):
+        context = self.browser.new_context(service_workers="block")
+        self.addCleanup(context.close)
+        external = []
+
+        def intercept(route):
+            if route.request.url.startswith(self.url + "/"):
+                route.continue_()
+            else:
+                external.append(route.request.url)
+                route.abort()
+
+        context.route("**/*", intercept)
+        page = context.new_page()
+        with page.expect_response(
+            lambda response: response.url == self.url + "/vendor/chartjs/chart.umd.js"
+        ) as loaded:
+            page.goto(self.url)
+        self.assertTrue(loaded.value.ok)
+        self.assertEqual(page.evaluate("Chart.version"), "4.4.1")
+        result = page.evaluate("""() => {
+            const canvas = document.createElement('canvas');
+            document.body.append(canvas);
+            const chart = new Chart(canvas, {
+                type: 'bar',
+                data: {labels: ['Synthetic'], datasets: [{data: [10]}]},
+                options: {animation: false, responsive: false}
+            });
+            const rendered = Chart.getChart(canvas) === chart &&
+                chart.getDatasetMeta(0).data.length === 1;
+            chart.destroy();
+            canvas.remove();
+            return rendered;
+        }""")
+        self.assertTrue(result)
+        self.assertEqual(external, [])
+
     def test_dashboard_monthly_overview(self):
         page = self.page(360)
         expect(page.locator("#dashboardWorthValue")).to_contain_text("0,00")
