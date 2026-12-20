@@ -56,6 +56,26 @@ class SpaceIntegration(unittest.TestCase):
                                 context.route("https://cdn.jsdelivr.net/**", lambda route: route.abort())
                                 page = context.new_page()
                                 page.goto(origin + "/login")
+                                # Playwright evaluation is privileged; DOM-inserted scripts
+                                # must still obey the actual response CSP.
+                                page.evaluate("""() => {
+                                    window.syntheticViolations = [];
+                                    document.addEventListener('securitypolicyviolation', event => {
+                                        window.syntheticViolations.push(event.effectiveDirective);
+                                    });
+                                    const script = document.createElement('script');
+                                    script.textContent = 'window.syntheticXss = true';
+                                    document.body.append(script);
+                                    const button = document.createElement('button');
+                                    button.type = 'button';
+                                    button.setAttribute('onclick', 'window.syntheticHandler = true');
+                                    document.body.append(button);
+                                    button.click();
+                                    button.remove();
+                                }""")
+                                page.wait_for_function("syntheticViolations.length >= 2")
+                                self.assertIsNone(page.evaluate("window.syntheticXss"))
+                                self.assertIsNone(page.evaluate("window.syntheticHandler"))
                                 page.locator("#email").fill("alice@example.test")
                                 page.locator("#password").fill("synthetic-password")
                                 page.locator("#submit").click()
