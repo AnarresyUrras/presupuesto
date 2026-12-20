@@ -121,7 +121,16 @@ def application(environ, start_response):
         else:
             page = (Path(BASE) / "index.html").read_text(encoding="utf-8")
             page = page.replace("<html", '<html data-cloud="true"', 1)
+            nonce = secrets.token_urlsafe(24)
+            page = page.replace("<script>", f'<script nonce="{nonce}">')
             request.out(page.encode("utf-8"), "text/html; charset=utf-8")
+            request.send_header(
+                "Content-Security-Policy",
+                f"default-src 'none'; script-src 'self' 'nonce-{nonce}'; "
+                "style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
+                "manifest-src 'self'; worker-src 'self'; base-uri 'none'; "
+                "form-action 'self'; frame-ancestors 'none'"
+            )
     elif enabled and financial_route(method, path):
         handle_financial(request, environ, method, path)
     else:
