@@ -66,3 +66,18 @@ class WSGITests(unittest.TestCase):
                 self.assertIn(b'<html data-cloud="true"', response["body"])
                 self.assertEqual(response["headers"]["Cache-Control"], "no-store")
                 self.assertIn("text/html", response["headers"]["Content-Type"])
+
+    def test_replacement_response_discards_previous_output(self):
+        def late_failure(request, environ, method, path):
+            request.out({"private": "synthetic financial data"})
+            request.send_header("X-Previous-Response", "discard")
+            request.out({"error": "Financial service unavailable"}, status=503)
+
+        with patch.dict("os.environ", {"PRESUPUESTO_FINANCIAL_ENABLED": "true"}), \
+                patch("wsgi.handle_financial", side_effect=late_failure):
+            response = self.request("/api/summary", scheme="https")
+        self.assertEqual(response["status"], "503 Service Unavailable")
+        self.assertEqual(json.loads(response["body"]),
+                         {"error": "Financial service unavailable"})
+        self.assertNotIn("X-Previous-Response", response["headers"])
+        self.assertEqual(response["headers"]["Cache-Control"], "no-store")
