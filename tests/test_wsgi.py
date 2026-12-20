@@ -72,6 +72,29 @@ class WSGITests(unittest.TestCase):
                     self.assertIn("frame-ancestors 'none'", policy)
                     self.assertEqual(response["headers"]["Cache-Control"], "no-store")
 
+    def test_financial_page_has_unique_script_nonces(self):
+        nonces = set()
+        with patch.dict("os.environ", {
+            "PRESUPUESTO_FINANCIAL_ENABLED": "true",
+            "PRESUPUESTO_UI_ENABLED": "true",
+        }), patch.object(app, "db", side_effect=AssertionError("Database accessed")):
+            for _ in range(3):
+                response = self.request("/", scheme="https")
+                self.assertEqual(response["status"], "200 OK")
+                policy = response["headers"]["Content-Security-Policy"]
+                match = re.search(r"script-src 'self' 'nonce-([A-Za-z0-9_-]+)';", policy)
+                self.assertIsNotNone(match)
+                nonce = match.group(1)
+                self.assertNotIn(nonce, nonces)
+                nonces.add(nonce)
+                scripts = re.findall(rb"<script[^>]*>", response["body"])
+                inline = [tag for tag in scripts if b"src=" not in tag]
+                self.assertEqual(inline, [f'<script nonce="{nonce}">'.encode()] * 2)
+                self.assertNotIn("'unsafe-eval'", policy)
+                self.assertNotIn("'unsafe-inline'", match.group(0))
+                self.assertIn("frame-ancestors 'none'", policy)
+                self.assertEqual(response["headers"]["Cache-Control"], "no-store")
+
     def test_financial_access_is_disabled(self):
         with patch.object(app, "db", side_effect=AssertionError("Database accessed")):
             for method in ("GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS"):
