@@ -61,6 +61,7 @@ class WSGIRequest(RequestHandlers):
 
 
 PUBLIC_STATIC = frozenset({
+    "/vendor/chartjs/chart.umd.js",
     "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png",
     "/screenshot-mobile.png", "/screenshot-desktop.png", "/offline.html", "/sw.js",
 })

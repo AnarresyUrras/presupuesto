@@ -394,6 +394,7 @@ class RequestHandlers:
             '/screenshot-desktop.png': ('screenshot-desktop.png', 'image/png'),
             '/offline.html': ('offline.html', 'text/html; charset=utf-8'),
             '/sw.js': ('sw.js', 'application/javascript'),
+            '/vendor/chartjs/chart.umd.js': ('vendor/chartjs/chart.umd.js', 'application/javascript'),
         }
         if u.path in static:
             filename, content_type = static[u.path]
