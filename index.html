@@ -157,7 +157,7 @@ table{font-size:14px}
  <button id="cloudLeave" class="b" hidden onclick="cloudMembershipAction('leave',{},'¿Abandonar este espacio?')">Abandonar espacio</button>
  <div id="cloudMemberConfirm" hidden><p id="cloudMemberConfirmText"></p><button class="b" id="cloudMemberConfirmYes">Confirmar</button><button class="b" onclick="$('#cloudMemberConfirm').hidden=true">Cancelar</button></div>
  </div>
- <p id="cloudManagementStatus" role="status"></p>
+ <p id="cloudManagementStatus" role="status"></p><button class="b" type="button" id="cloudLogout" onclick="logoutCloud()">Cerrar sesión</button>
 </dialog>
 <section id="d" hidden aria-labelledby="heading-d">
  <div class="movement-heading"><h1 id="heading-d">Resumen</h1><button class="b" onclick="dashboardNewMovement()" aria-label="Registrar movimiento">+</button></div>
@@ -261,7 +261,7 @@ async function api(p,o){
  headers.set('X-Space-ID',String(cloudContext.space));
  headers.set('X-CSRF-Token',cloudContext.csrf);
  const response=await fetch('/api/'+p,{...o,headers,cache:'no-store',credentials:'same-origin'});
- if(response.status===401){location.replace('/login');throw Error('Sesión caducada');}
+ if(response.status===401){document.body.replaceChildren();location.replace('/login');throw Error('Sesión caducada');}
  const result=await response.json();
  if(!response.ok&&(!o?.method||o.method==='GET'))throw Error(result.error||'Acceso no disponible');
  return result;
@@ -271,7 +271,7 @@ async function switchCloudSpace(){
  const selector=$('#cloudSpaceSelect'),error=$('#cloudSpaceError');
  const target=Number(selector.value);
  if(!cloudContext||cloudSwitching||target===cloudContext.space)return;
- if(cloudPending||document.querySelector('dialog[open]')){selector.value=String(cloudContext.space);error.textContent='Espera a que terminen las operaciones y cierra los formularios.';error.hidden=false;return;}
+ if(cloudPending||cloudManagementPending||cloudMembershipBusy||document.querySelector('dialog[open]')){selector.value=String(cloudContext.space);error.textContent='Espera a que terminen las operaciones y cierra los formularios.';error.hidden=false;return;}
  cloudSwitching=true;
  selector.disabled=true;error.hidden=true;
  document.querySelectorAll('main > section, nav').forEach(element=>element.inert=true);
@@ -287,15 +287,29 @@ async function switchCloudSpace(){
 function openCloudManagement(){
  if(!cloudContext||cloudSwitching)return;
  $('#cloudManagementStatus').textContent='';
+ if(cloudManagementPending||cloudMembershipBusy)return;
  $('#cloudManagement').showModal();
  loadCloudMembership();
 }
+let cloudManagementPending=0;
 async function cloudManagementRequest(path,body){
  if(!cloudContext||cloudSwitching)throw Error('Espacio no disponible');
+ cloudManagementPending++;
+ try{
  const response=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':cloudContext.csrf},body:JSON.stringify(body)});
  if(response.status===401){document.body.replaceChildren();location.replace('/login');throw Error('Sesión caducada');}
  if(!response.ok)throw Error('No se pudo completar la operación');
- return response.json();
+ return await response.json();
+ }finally{cloudManagementPending--;}
+}
+async function logoutCloud(){
+ const status=$('#cloudManagementStatus'),button=$('#cloudLogout');
+ if(cloudPending||cloudManagementPending||cloudMembershipBusy||cloudSwitching){status.textContent='Espera a que terminen las operaciones.';return;}
+ button.disabled=true;
+ try{
+  await cloudManagementRequest('/logout',{});
+  document.body.replaceChildren();location.replace('/login');
+ }catch(error){status.textContent=error.message;button.disabled=false;}
 }
 let cloudMembershipBusy=false;
 async function loadCloudMembership(){
@@ -326,7 +340,7 @@ async function loadCloudMembership(){
  }catch(error){status.textContent=error.message;}
 }
 function cloudMembershipAction(action,body,message){
- if(cloudMembershipBusy)return;
+ if(cloudMembershipBusy||cloudManagementPending)return;
  $('#cloudMemberConfirmText').textContent=message;
  $('#cloudMemberConfirm').hidden=false;
  $('#cloudMemberConfirmYes').onclick=async()=>{
@@ -357,7 +371,7 @@ async function createCloudSpace(event){
  event.preventDefault();
  const form=event.currentTarget,button=form.querySelector('button[type=submit]'),status=$('#cloudManagementStatus');
  const name=$('#cloudSpaceName').value.trim();
- if(!name||button.disabled)return;
+ if(!name||button.disabled||cloudManagementPending||cloudMembershipBusy||cloudPending)return;
  button.disabled=true;
  try{
   await cloudManagementRequest('/api/spaces',{name});
