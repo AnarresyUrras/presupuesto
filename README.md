@@ -1,13 +1,34 @@
 # Presupuesto
 
-Personal and shared finance management application. The initial version runs locally with Python and SQLite. Shared budgets and mobile deployment are planned, not implemented.
+Personal and shared finance management application built with Python, SQLite and a progressive web app (PWA). The authenticated cloud deployment supports private financial spaces. Public registration remains opt-in.
 
 ## Local development
 
-Install Python 3 and run `python -m pip install -r requirements.txt`, then `python app.py`. Open http://127.0.0.1:8765 if the browser does not open automatically.
+Use a clean worktree and synthetic fixtures only. Install Python and run:
 
-Keep financial data outside version control. To reuse an existing database, stop the original app, back up its database, and copy it into this directory as `presupuesto.db`. Never expose this unauthenticated local server to the internet.
+```bash
+python -m pip install -r requirements.txt
+python app.py
+```
+
+Open http://127.0.0.1:8766 if the browser does not open automatically. Never expose the unauthenticated local server to the internet. The original desktop application and its database (port 8765) are outside this repository; do not modify or copy them into the development environment.
+
+## Cloud operation
+
+- [Deployment, validation and private data migration](docs/cloud-wsgi.md)
+- [Financial spaces and authorization](docs/financial-spaces.md)
+- [Private SQLite backup and restore](docs/sqlite-backup-restore.md)
+- [Security and concurrency audit](docs/security-audit-sec01.md)
+
+Keep financial records, backups and credentials outside version control.
 
 ## Validation
 
-Run `python -m unittest discover -s tests -v`.
+```bash
+python -m unittest discover -s tests -v
+python -m pip install -r requirements-e2e.txt
+python -m playwright install chromium
+python -m unittest discover -s e2e -v
+```
+
+CI must pass for the reviewed change before merging.
