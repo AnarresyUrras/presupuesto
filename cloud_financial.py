@@ -57,6 +57,11 @@ def handle_financial(request, environ, method, path):
                 raise ValueError()
         except ValueError:
             return request.out({"error": "Invalid body length"}, status=400)
+    if method in ("POST", "PUT"):
+        try:
+            request.body()
+        except (ValueError, UnicodeError):
+            return request.out({"error": "Invalid JSON request"}, status=400)
     try:
         cloud_path = cloud_database_path()
         auth_path = authentication_database_path(cloud_path)
