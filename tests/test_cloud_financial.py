@@ -37,9 +37,9 @@ class CloudFinancialTests(unittest.TestCase):
         self.personal = [self.store.personal_space(user) for user in self.users]
         self.shared = self.store.create_shared_space(self.users[0], "Shared")
 
-    def request(self, method, path, space, user=0, body=None, csrf=True, scheme="https", origin=None, query=""):
+    def request(self, method, path, space, user=0, body=None, csrf=True, scheme="https", origin=None, query="", raw=None):
         token, secret = self.sessions[user]
-        data = json.dumps(body).encode() if body is not None else b""
+        data = raw if raw is not None else (json.dumps(body).encode() if body is not None else b"")
         env = {
             "PATH_INFO": path, "REQUEST_METHOD": method, "QUERY_STRING": query,
             "CONTENT_LENGTH": str(len(data)), "CONTENT_TYPE": "application/json",
@@ -72,6 +72,16 @@ class CloudFinancialTests(unittest.TestCase):
                                                 body={"scope": "all"}, query="unexpected=1")
                 self.assertEqual(status, 400)
                 self.assertEqual(response["error"], "Query parameters are not allowed for writes")
+        self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())
+
+    def test_invalid_json_does_not_provision_financial_database(self):
+        for raw in (b"null", b"[]", b"42", b"{", b'{"amount":NaN}',
+                    b'{"amount":Infinity}', b'{"amount":1e999}',
+                    b'{"name":"\xff"}', b'{"nested":' + b"[" * 2000 + b"]" * 2000 + b"}"):
+            with self.subTest(raw=raw[:40]):
+                status, response = self.request("POST", "/api/tx", self.personal[0], raw=raw)
+                self.assertEqual(status, 400)
+                self.assertEqual(response["error"], "Invalid JSON request")
         self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())
 
     def test_transactions_and_wipe_are_space_local(self):
