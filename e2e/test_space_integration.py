@@ -22,6 +22,9 @@ class SpaceIntegration(unittest.TestCase):
             user = store.register("alice@example.test", "synthetic-password")
             with store.connection() as conn:
                 conn.execute("UPDATE users SET verified = 1 WHERE id = ?", (user,))
+            guest = store.register("guest@example.test", "synthetic-password")
+            with store.connection() as conn:
+                conn.execute("UPDATE users SET verified = 1 WHERE id = ?", (guest,))
             personal = store.personal_space(user)
             shared = store.create_shared_space(user, "Household")
 
@@ -36,7 +39,7 @@ class SpaceIntegration(unittest.TestCase):
                 trustme.CA().issue_cert("127.0.0.1").configure_cert(tls)
                 server.socket = tls.wrap_socket(server.socket, server_side=True)
                 origin = f"https://127.0.0.1:{server.server_port}"
-                with patch.dict(os.environ, {
+                with patch("cloud_auth.send_account_email") as mail, patch.dict(os.environ, {
                     "PRESUPUESTO_CLOUD_DB": str(db),
                     "PRESUPUESTO_ORIGIN": "https://example.test",
                     "PRESUPUESTO_FINANCIAL_ENABLED": "true",
@@ -82,6 +85,46 @@ class SpaceIntegration(unittest.TestCase):
                                 page.locator("#cloudSpaceSelect").select_option(str(personal))
                                 expect(page.locator("#cloudSpaceSelect")).to_have_value(str(personal))
                                 expect(page.locator("#dashboardIncome")).to_contain_text("100,00")
+                                page.wait_for_function("cloudPending === 0")
+                                page.locator("#cloudSpaceSelect").select_option(str(shared))
+                                expect(page.locator("#dashboardIncome")).to_contain_text("200,00")
+                                page.get_by_role("button", name="Gestionar espacios").click()
+                                expect(page.locator("#cloudInviteForm")).to_be_visible()
+                                page.locator("#cloudInviteEmail").fill("guest@example.test")
+                                page.get_by_role("button", name="Enviar invitación").click()
+                                expect(page.locator("#cloudInvitationList")).to_contain_text("guest@example.test")
+                                token = mail.call_args.args[1]
+                                guest_context = browser.new_context(ignore_https_errors=True,
+                                                                    service_workers="block")
+                                guest_context.route("https://cdn.jsdelivr.net/**", lambda route: route.abort())
+                                guest_page = guest_context.new_page()
+                                guest_page.goto(origin + "/login")
+                                guest_page.locator("#email").fill("guest@example.test")
+                                guest_page.locator("#password").fill("synthetic-password")
+                                guest_page.locator("#submit").click()
+                                guest_page.wait_for_url(origin + "/")
+                                expect(guest_page.locator("#cloudSpaceSelect")).to_be_visible()
+                                guest_page.goto(origin + "/invite#token=" + token)
+                                expect(guest_page.locator("#accept")).to_be_enabled()
+                                guest_page.locator("#accept").click()
+                                expect(guest_page.locator("#status")).to_contain_text("Invitación aceptada")
+                                guest_page.goto(origin + "/")
+                                expect(guest_page.locator("#cloudSpaceSelect")).to_be_visible()
+                                guest_page.wait_for_function("cloudPending === 0")
+                                guest_page.locator("#cloudSpaceSelect").select_option(str(shared))
+                                expect(guest_page.locator("#dashboardIncome")).to_contain_text("200,00")
+                                page.get_by_role("button", name="Cerrar", exact=True).click()
+                                page.get_by_role("button", name="Gestionar espacios").click()
+                                expect(page.locator("#cloudMemberList")).to_contain_text("guest@example.test")
+                                page.get_by_role("button", name="Eliminar miembro").click()
+                                page.locator("#cloudMemberConfirmYes").click()
+                                expect(page.locator("#cloudMemberList")).not_to_contain_text("guest@example.test")
+                                guest_page.evaluate("api('summary').catch(() => null)")
+                                expect(guest_page.locator("#dashboardWorthValue")).to_have_count(0)
+                                guest_page.reload()
+                                expect(guest_page.locator("#cloudSpaceSelect")).to_have_value(str(store.personal_space(guest)))
+                                expect(guest_page.locator("#dashboardIncome")).to_contain_text("0,00")
+                                guest_context.close()
                                 self.assertFalse(db.exists())
                             finally:
                                 browser.close()
