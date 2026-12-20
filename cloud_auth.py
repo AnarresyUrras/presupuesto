@@ -9,7 +9,7 @@ from account_tokens import AccountTokenStore
 from spaces import SpaceStore
 from invitations import InvitationStore, InvitationRateLimit
 from account_mail import send_account_email
-from cloud_config import cloud_database_path
+from cloud_config import cloud_database_path, authentication_database_path
 
 COOKIE = "__Host-presupuesto"
 
@@ -26,11 +26,7 @@ def _handle_auth(request, environ, method, path):
         return request.out({"error": "HTTPS required"}, status=403)
     try:
         db_path = cloud_database_path()
-        auth_path = db_path.with_name(db_path.name + ".auth.sqlite")
-        if auth_path.resolve() == db_path.resolve():
-            raise ValueError("Authentication configuration missing")
-        if auth_path.is_symlink():
-            raise ValueError("Invalid authentication database path")
+        auth_path = authentication_database_path(db_path)
         store = AccountTokenStore(auth_path)
     except (ValueError, OSError, sqlite3.Error):
         return request.out({"error": "Authentication unavailable"}, status=503)

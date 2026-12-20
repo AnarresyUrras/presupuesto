@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import tempfile
 import unittest
 from pathlib import Path
@@ -68,3 +70,32 @@ class AccountTokenTests(unittest.TestCase):
             self.assertTrue(self.store.reserve_account_attempt("/login", "192.0.2.1", f"user{index}@example.test"))
         self.assertFalse(self.store.reserve_account_attempt("/login", "192.0.2.1", "other@example.test"))
         self.assertTrue(self.store.reserve_account_attempt("/login", "192.0.2.2", "other@example.test"))
+
+    def test_concurrent_verification_consumes_token_once(self):
+        token = self.store.issue(self.user, "verify")
+        barrier = Barrier(2)
+
+        def consume(password):
+            barrier.wait(timeout=10)
+            return self.store.consume(token, "verify", password)
+
+        passwords = ("synthetic-password-one", "synthetic-password-two")
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(consume, passwords))
+        self.assertEqual(results.count(True), 1)
+        for password, accepted in zip(passwords, results):
+            self.assertEqual(self.store.authenticate("alice@example.test", password),
+                             self.user if accepted else None)
+
+    def test_concurrent_account_throttle_is_atomic(self):
+        barrier = Barrier(8)
+
+        def reserve(index):
+            barrier.wait(timeout=10)
+            return self.store.reserve_account_attempt(
+                "/login", f"192.0.2.{index + 1}", "alice@example.test")
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            results = list(executor.map(reserve, range(8)))
+        self.assertEqual(results.count(True), 5)
+        self.assertEqual(results.count(False), 3)

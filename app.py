@@ -1,6 +1,6 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
-import sqlite3, json, re, io, base64, os, subprocess, webbrowser, datetime, calendar, math
+import sqlite3, json, re, io, base64, os, subprocess, webbrowser, datetime, calendar, math, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -48,6 +48,10 @@ def next_month():
 
 def generate(c):
     """Crea los movimientos fijos que falten, de cada mes desde su inicio hasta el mes actual."""
+    # Serialize the existence check and insertion across SQLite connections.
+    # A caller inserting a recurring definition already holds a write transaction.
+    if not c.in_transaction:
+        c.execute('BEGIN IMMEDIATE')
     cur = datetime.date.today().strftime('%Y-%m')
     for r in c.execute("SELECT * FROM rec").fetchall():
         if not assigned(r['kind'], r['account'], r['dest']):
@@ -301,15 +305,91 @@ def sdate(v):
         return value if valid_date(value) else None
 
 
-def parse_saldo(data):
-    """Hoja 'Saldo total': fila de fechas arriba, una fila por cuenta."""
+MAX_XLSX_BYTES = 6 * 1024 * 1024
+MAX_XLSX_UNCOMPRESSED = 32 * 1024 * 1024
+MAX_XLSX_ENTRIES = 512
+
+
+def decode_workbook(value):
+    """Validate the encoded workbook and bound ZIP expansion before parsing."""
+    if not isinstance(value, str) or len(value) > 4 * ((MAX_XLSX_BYTES + 2) // 3):
+        raise ValueError("Invalid workbook size")
+    raw = base64.b64decode(value, validate=True)
+    if not raw or len(raw) > MAX_XLSX_BYTES:
+        raise ValueError("Invalid workbook size")
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        entries = archive.infolist()
+        names = {entry.filename for entry in entries}
+        if (len(entries) > MAX_XLSX_ENTRIES or len(names) != len(entries)
+                or not {"[Content_Types].xml", "xl/workbook.xml"} <= names
+                or sum(entry.file_size for entry in entries) > MAX_XLSX_UNCOMPRESSED
+                or any(entry.flag_bits & 1 for entry in entries)):
+            raise ValueError("Invalid workbook archive")
+        # Check actual expansion as well as the declared ZIP sizes.
+        total = 0
+        for entry in entries:
+            with archive.open(entry) as stream:
+                while chunk := stream.read(65536):
+                    total += len(chunk)
+                    if total > MAX_XLSX_UNCOMPRESSED:
+                        raise ValueError("Workbook expansion limit exceeded")
+    return raw
+
+
+MAX_XLSX_ROWS = 10000
+MAX_XLSX_COLUMNS = 256
+MAX_XLSX_CELLS = 250000
+MAX_XLSX_SHEETS = 64
+
+
+def bounded_rows(ws):
+    """Bound streamed worksheet dimensions, including inaccurate metadata."""
+    if (ws.max_row or 0) > MAX_XLSX_ROWS or (ws.max_column or 0) > MAX_XLSX_COLUMNS:
+        raise ValueError("Worksheet dimensions exceed limits")
+    ws.reset_dimensions()
+    cells = 0
+    for index, row in enumerate(ws.iter_rows(values_only=True), 1):
+        cells += len(row)
+        if index > MAX_XLSX_ROWS or len(row) > MAX_XLSX_COLUMNS or cells > MAX_XLSX_CELLS:
+            raise ValueError("Worksheet dimensions exceed limits")
+        yield row
+
+
+@contextmanager
+def open_import_workbook(data):
     from openpyxl import load_workbook
-    ws = next((w for w in load_workbook(io.BytesIO(data), data_only=True) if w.title.strip().lower() == 'saldo total'), None)
+    wb = load_workbook(io.BytesIO(data), data_only=True, read_only=True, keep_links=False)
+    try:
+        if len(wb.sheetnames) > MAX_XLSX_SHEETS:
+            raise ValueError("Too many worksheets")
+        yield wb
+    finally:
+        wb.close()
+
+
+def parse(data):
+    with open_import_workbook(data) as wb:
+        return parse_year_sheets(wb)
+
+
+def parse_saldo(data):
+    with open_import_workbook(data) as wb:
+        return parse_saldo_sheet(wb)
+
+
+def parse_import(data):
+    with open_import_workbook(data) as wb:
+        rows, years = parse_year_sheets(wb)
+        return rows, years, parse_saldo_sheet(wb)
+
+
+def parse_saldo_sheet(wb):
+    """Hoja 'Saldo total': fila de fechas arriba, una fila por cuenta."""
+    ws = next((w for w in wb if w.title.strip().lower() == 'saldo total'), None)
     if not ws:
         return []
-    rows = [list(r) for r in ws.iter_rows(values_only=True)]
     dates, out = {}, []
-    for r in rows:
+    for r in bounded_rows(ws):
         if not dates:
             dates = {i: sdate(v) for i, v in enumerate(r) if i and sdate(v)}
             continue
@@ -322,25 +402,29 @@ def parse_saldo(data):
     return out
 
 
+def finite_import_amount(value):
+    if not math.isfinite(value):
+        raise ValueError("Non-finite imported amount")
+    return value
+
+
 def num(v):
     if isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
-        return float(v)
+        return finite_import_amount(float(v))
     if isinstance(v, str):
         s = re.sub(r'[€\s*]', '', v)
         if re.fullmatch(r'-?\d{1,3}(\.\d{3})+(,\d+)?', s):
-            return float(s.replace('.', '').replace(',', '.'))
+            return finite_import_amount(float(s.replace('.', '').replace(',', '.')))
         if re.fullmatch(r'-?\d+([.,]\d+)?', s):
-            return float(s.replace(',', '.'))
+            return finite_import_amount(float(s.replace(',', '.')))
     return None
 
 
-def parse(data):
+def parse_year_sheets(wb):
     """Hojas '2024', '2025'... (plantilla Vertex42): bloques en MAYÚSCULAS (INCOME, HOME EXPENSES...),
     una fila por categoría y 12 columnas de meses. Crea un movimiento por categoría y mes."""
-    from openpyxl import load_workbook
-    wb = load_workbook(io.BytesIO(data), data_only=True)
     out, years = [], []
     for ws in wb:
         t = ws.title.strip()
@@ -348,7 +432,7 @@ def parse(data):
             continue
         years.append(t)
         sec = None
-        for row in ws.iter_rows(values_only=True):
+        for row in bounded_rows(ws):
             row = list(row) + [None] * 13
             lab = str(row[0] or '').strip()
             if not lab:
@@ -394,6 +478,7 @@ class RequestHandlers:
             '/screenshot-desktop.png': ('screenshot-desktop.png', 'image/png'),
             '/offline.html': ('offline.html', 'text/html; charset=utf-8'),
             '/sw.js': ('sw.js', 'application/javascript'),
+            '/vendor/chartjs/chart.umd.js': ('vendor/chartjs/chart.umd.js', 'application/javascript'),
         }
         if u.path in static:
             filename, content_type = static[u.path]
@@ -495,7 +580,7 @@ class RequestHandlers:
             if p == '/api/balance':
                 valid = valid and isinstance(b.get('account'), str) and bool(b['account'].strip())
             else:
-                valid = valid and all(isinstance(b.get(k), str) for k in ('category', 'concept'))
+                valid = valid and b['amount'] > 0 and all(isinstance(b.get(k), str) for k in ('category', 'concept'))
             if p == '/api/tx':
                 valid = valid and isinstance(b.get('tags', ''), str)
             if p == '/api/rec':
@@ -527,6 +612,8 @@ class RequestHandlers:
                         or any(type(i) is not int for i in ids)
                         or not isinstance(account, str) or not isinstance(dest, str)):
                     return self.out({'error': 'Selección inválida.'}, status=400)
+                # Prevent a second request from assigning rows after our check.
+                c.execute('BEGIN IMMEDIATE')
                 rows = [c.execute(f'SELECT * FROM {table} WHERE id=?', (i,)).fetchone()
                         for i in dict.fromkeys(ids)]
                 if any(row is None or assigned(row['kind'], row['account'], row['dest'])
@@ -538,12 +625,13 @@ class RequestHandlers:
                 return self.out({'ok': 1, 'updated': len(rows)})
             elif p == '/api/import':
                 try:
-                    raw = base64.b64decode(b['data'])
-                    rows, years, bal = *parse(raw), parse_saldo(raw)
-                except Exception as e:
-                    return self.out({'error': f'No se pudo leer el archivo (¿es .xlsx?): {e}'})
-                if not years and not bal:
-                    return self.out({'error': 'No encuentro hojas con nombre de año (2024, 2025...).'})
+                    raw = decode_workbook(b['data'])
+                    rows, years, bal = parse_import(raw)
+                except Exception:
+                    return self.out({'error': 'No se pudo leer el archivo XLSX o supera los límites permitidos.'}, status=400)
+                populated_years = {row[5].split(':', 1)[1] for row in rows}
+                if (not rows and not bal) or any(year not in populated_years for year in years):
+                    return self.out({'error': 'El archivo contiene hojas sin movimientos importables. No se han sustituido los datos.'}, status=400)
                 c.executemany("DELETE FROM tx WHERE source=?", [(f'resumen:{y}',) for y in years])
                 c.executemany("INSERT INTO tx(date,kind,category,concept,amount,source) VALUES(?,?,?,?,?,?)", rows)
                 if bal:
@@ -551,6 +639,8 @@ class RequestHandlers:
                     c.executemany("INSERT INTO balance(date,account,amount,source) VALUES(?,?,?,'import')", bal)
                 return self.out({'n': len(rows), 'years': years, 'bal': len(bal)})
             elif p == '/api/wipe':
+                if b.get('scope') not in ('all', 'imports'):
+                    return self.out({'error': 'Ámbito de borrado inválido.'}, status=400)
                 c.execute("DELETE FROM tx" if b['scope'] == 'all' else
                           "DELETE FROM tx WHERE source LIKE 'resumen:%' OR source LIKE 'import:%'")
                 if b['scope'] == 'all':
@@ -569,7 +659,12 @@ class RequestHandlers:
             elif p == '/api/balance':
                 c.execute("INSERT INTO balance(date,account,amount,created) VALUES(?,?,?,?)", (b['date'], b['account'], b['amount'], now()))
             elif p == '/api/rule':
-                c.execute("INSERT INTO rule(pattern,category,tags) VALUES(?,?,?)", (b['pattern'], b['category'], b['tags']))
+                pattern, category, tags = (b.get('pattern'), b.get('category'), b.get('tags'))
+                if (not all(isinstance(value, str) for value in (pattern, category, tags))
+                        or not pattern.strip() or not (category.strip() or tags.strip())):
+                    return self.out({'error': 'Regla inválida.'}, status=400)
+                c.execute("INSERT INTO rule(pattern,category,tags) VALUES(?,?,?)",
+                          (pattern.strip(), category.strip(), tags.strip()))
             elif p == '/api/apply_rules':
                 n = 0
                 for t in c.execute("SELECT id,concept,category,tags FROM tx").fetchall():
@@ -644,14 +739,21 @@ class RequestHandlers:
                 c.execute("""INSERT INTO valuation(account,date,amount) VALUES(?,?,?)
                     ON CONFLICT(account,date) DO UPDATE SET amount=excluded.amount""", (name,date,amount))
             elif p == '/api/acct':
-                c.execute("INSERT OR REPLACE INTO acct VALUES(?,?)", (b['name'].strip().lower(), b['locked']))
+                name, locked = b.get('name'), b.get('locked')
+                if (not isinstance(name, str) or not name.strip()
+                        or type(locked) is not int or locked not in (0, 1)):
+                    return self.out({'error': 'Cuenta o estado inválido.'}, status=400)
+                c.execute("INSERT OR REPLACE INTO acct VALUES(?,?)", (name.strip().lower(), locked))
             elif p == '/api/rec':
                 c.execute("INSERT INTO rec(kind,category,concept,amount,day,account,dest,start) VALUES(?,?,?,?,?,?,?,?)",
                           (b['kind'], b['category'], b['concept'], b['amount'], b['day'], b['account'], b['dest'],
                            b.get('start') or next_month()))
                 generate(c)
             elif p == '/api/rename':
-                c.execute("UPDATE tx SET category=? WHERE category=?", (b['new'].strip(), b['old']))
+                old, new = b.get('old'), b.get('new')
+                if not isinstance(old, str) or not isinstance(new, str) or not new.strip():
+                    return self.out({'error': 'Categoría inválida.'}, status=400)
+                c.execute("UPDATE tx SET category=? WHERE category=?", (new.strip(), old))
         self.out({'ok': 1})
 
     def do_DELETE(self):

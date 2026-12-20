@@ -1,6 +1,6 @@
 """Financial isolation tests through the opt-in WSGI entry point."""
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 import base64
 import datetime
 import io
@@ -11,8 +11,10 @@ import unittest
 from unittest.mock import patch
 
 from invitations import InvitationStore
+from account_tokens import AccountTokenStore
 from openpyxl import Workbook
 from wsgi import application
+from cloud_financial import GET_ROUTES, POST_ROUTES
 
 
 class CloudFinancialTests(unittest.TestCase):
@@ -37,11 +39,11 @@ class CloudFinancialTests(unittest.TestCase):
         self.personal = [self.store.personal_space(user) for user in self.users]
         self.shared = self.store.create_shared_space(self.users[0], "Shared")
 
-    def request(self, method, path, space, user=0, body=None, csrf=True, scheme="https", origin=None):
+    def request(self, method, path, space, user=0, body=None, csrf=True, scheme="https", origin=None, query="", raw=None):
         token, secret = self.sessions[user]
-        data = json.dumps(body).encode() if body is not None else b""
+        data = raw if raw is not None else (json.dumps(body).encode() if body is not None else b"")
         env = {
-            "PATH_INFO": path, "REQUEST_METHOD": method,
+            "PATH_INFO": path, "REQUEST_METHOD": method, "QUERY_STRING": query,
             "CONTENT_LENGTH": str(len(data)), "CONTENT_TYPE": "application/json",
             "HTTP_COOKIE": "__Host-presupuesto=" + token,
             "HTTP_X_CSRF_TOKEN": secret if csrf else "",
@@ -62,6 +64,26 @@ class CloudFinancialTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/wipe", self.personal[0], body={"scope": "all"},
                                       origin="https://other.test")[0], 403)
         self.assertEqual(self.request("GET", "/api/summary", "../1")[0], 400)
+        self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())
+
+    def test_mutation_query_strings_are_rejected_before_provisioning(self):
+        for method, path in (("POST", "/api/wipe"), ("PUT", "/api/tx/1"),
+                             ("DELETE", "/api/tx/1")):
+            with self.subTest(method=method):
+                status, response = self.request(method, path, self.personal[0],
+                                                body={"scope": "all"}, query="unexpected=1")
+                self.assertEqual(status, 400)
+                self.assertEqual(response["error"], "Query parameters are not allowed for writes")
+        self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())
+
+    def test_invalid_json_does_not_provision_financial_database(self):
+        for raw in (b"null", b"[]", b"42", b"{", b'{"amount":NaN}',
+                    b'{"amount":Infinity}', b'{"amount":1e999}',
+                    b'{"name":"\xff"}', b'{"nested":' + b"[" * 2000 + b"]" * 2000 + b"}"):
+            with self.subTest(raw=raw[:40]):
+                status, response = self.request("POST", "/api/tx", self.personal[0], raw=raw)
+                self.assertEqual(status, 400)
+                self.assertEqual(response["error"], "Invalid JSON request")
         self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())
 
     def test_transactions_and_wipe_are_space_local(self):
@@ -169,3 +191,51 @@ class CloudFinancialTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/summary", self.personal[0])[0], 401)
         self.assertEqual(self.request("POST", "/api/wipe", self.personal[0],
                                       body={"scope": "all"})[0], 401)
+
+    def test_revocation_serializes_with_financial_authorization(self):
+        owner, member = (session[0] for session in self.sessions)
+        invitation = self.store.issue_invitation(owner, self.shared, "bob@example.test")
+        self.store.accept_invitation(member, invitation)
+        for action in ("membership", "logout", "reset"):
+            with self.subTest(action=action):
+                if action == "membership":
+                    token, space = member, self.shared
+                    revoke = lambda: self.store.remove_member(owner, self.shared, self.users[1])
+                elif action == "logout":
+                    token, space = member, self.personal[1]
+                    revoke = lambda: self.store.revoke_user_session(member)
+                else:
+                    token, _ = self.store.create_user_session(self.users[1])
+                    space = self.personal[1]
+                    accounts = AccountTokenStore(self.store.path)
+                    reset = accounts.issue(self.users[1], "reset")
+                    revoke = lambda: accounts.consume(reset, "reset", "synthetic-new-password")
+
+                started = Event()
+                def revoke_access():
+                    started.set()
+                    return revoke()
+
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    with self.store.authorized_financial_space(token, space):
+                        future = executor.submit(revoke_access)
+                        self.assertTrue(started.wait(timeout=5))
+                        self.assertFalse(future.done())
+                    future.result(timeout=15)
+                with self.assertRaises(ValueError):
+                    with self.store.authorized_financial_space(token, space):
+                        self.fail("Revoked access was authorized")
+
+    def test_all_financial_routes_require_space_membership(self):
+        routes = [("GET", path) for path in sorted(GET_ROUTES)]
+        routes += [("POST", path) for path in sorted(POST_ROUTES)]
+        routes += [("PUT", "/api/tx/1")]
+        routes += [("DELETE", "/api/" + resource + "/1")
+                   for resource in ("tx", "balance", "rule", "goal", "rec", "valuation")]
+        with patch("cloud_financial.provision_space_database") as provision:
+            for method, path in routes:
+                with self.subTest(method=method, path=path):
+                    status, _ = self.request(method, path, self.personal[1], body={})
+                    self.assertEqual(status, 400)
+            provision.assert_not_called()
+        self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())

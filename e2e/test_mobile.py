@@ -68,6 +68,90 @@ class MobileE2E(unittest.TestCase):
                 expect(page.locator("#i")).to_be_visible()
                 page.close()
 
+    def test_stored_movement_html_is_rendered_as_text(self):
+        page = self.page(390)
+        payload = '<img src=x onerror="window.syntheticXss=1">'
+        page.get_by_role("button", name="Movimientos", exact=True).click()
+        page.get_by_role("button", name="Nuevo movimiento").click()
+        page.locator("#fk").select_option("ingreso")
+        page.locator("#fn").fill(payload)
+        page.locator("#fc").fill("Synthetic category")
+        page.locator("#fx").fill("Synthetic account")
+        page.locator("#fa").fill("10")
+        page.get_by_role("button", name="Guardar movimiento").click()
+        expect(page.locator("#tb")).to_contain_text(payload)
+        page.reload()
+        page.get_by_role("button", name="Movimientos", exact=True).click()
+        expect(page.locator("#tb")).to_contain_text(payload)
+        expect(page.locator("#tb img")).to_have_count(0)
+        page.locator("#tb .movement-item").filter(has_text=payload).click()
+        expect(page.locator("#movementDetailBody")).to_contain_text(payload)
+        expect(page.locator("#movementDetailBody img")).to_have_count(0)
+        self.assertIsNone(page.evaluate("window.syntheticXss"))
+
+    def test_recurring_fields_render_html_as_text(self):
+        page = self.page(390)
+        payload = '<img src=x onerror="window.syntheticXss=1">'
+        page.route("**/api/rec", lambda route: route.fulfill(json=[{
+            "id": 1, "kind": payload, "category": payload,
+            "concept": payload, "amount": 10, "day": payload,
+            "account": payload, "dest": payload, "start": payload,
+        }]))
+        page.get_by_role("button", name="Más", exact=True).click()
+        page.locator("#settingsHub").get_by_role(
+            "button", name="Movimientos recurrentes").click()
+        expect(page.locator("#rl")).to_contain_text(payload)
+        expect(page.locator("#rl img")).to_have_count(0)
+        self.assertEqual(page.locator("#rl").inner_text().count(payload), 7)
+        self.assertIsNone(page.evaluate("window.syntheticXss"))
+
+    def test_category_options_render_html_as_text(self):
+        page = self.page(390)
+        payload = '</option><img src=x onerror="window.syntheticXss=1">'
+        page.route("**/api/cats", lambda route: route.fulfill(json=[payload]))
+        page.evaluate("cats()")
+        expect(page.locator("#cs option")).to_have_text(payload)
+        expect(page.locator("#dl option")).to_have_attribute("value", payload)
+        expect(page.locator("#cs img, #dl img")).to_have_count(0)
+        self.assertIsNone(page.evaluate("window.syntheticXss"))
+
+    def test_chartjs_is_local_and_works_without_external_network(self):
+        context = self.browser.new_context(service_workers="block")
+        self.addCleanup(context.close)
+        external = []
+
+        def intercept(route):
+            if route.request.url.startswith(self.url + "/"):
+                route.continue_()
+            else:
+                external.append(route.request.url)
+                route.abort()
+
+        context.route("**/*", intercept)
+        page = context.new_page()
+        with page.expect_response(
+            lambda response: response.url == self.url + "/vendor/chartjs/chart.umd.js"
+        ) as loaded:
+            page.goto(self.url)
+        self.assertTrue(loaded.value.ok)
+        self.assertEqual(page.evaluate("Chart.version"), "4.4.1")
+        result = page.evaluate("""() => {
+            const canvas = document.createElement('canvas');
+            document.body.append(canvas);
+            const chart = new Chart(canvas, {
+                type: 'bar',
+                data: {labels: ['Synthetic'], datasets: [{data: [10]}]},
+                options: {animation: false, responsive: false}
+            });
+            const rendered = Chart.getChart(canvas) === chart &&
+                chart.getDatasetMeta(0).data.length === 1;
+            chart.destroy();
+            canvas.remove();
+            return rendered;
+        }""")
+        self.assertTrue(result)
+        self.assertEqual(external, [])
+
     def test_dashboard_monthly_overview(self):
         page = self.page(360)
         expect(page.locator("#dashboardWorthValue")).to_contain_text("0,00")
@@ -230,7 +314,7 @@ class MobileE2E(unittest.TestCase):
         thread.start()
         self.addCleanup(thread.join)
         self.addCleanup(restarted.shutdown)
-        page.get_by_role("button", name="Reintentar").click()
+        page.get_by_role("link", name="Reintentar").click()
         expect(page.locator("main")).to_be_visible()
 
 

@@ -1,9 +1,10 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
 from app import BASE
-from cloud_config import cloud_database_path
+from cloud_config import cloud_database_path, authentication_database_path
 
 
 class CloudConfigTests(unittest.TestCase):
@@ -25,3 +26,35 @@ class CloudConfigTests(unittest.TestCase):
                          Path(directory) / "test.txt"):
                 with self.subTest(path=path), self.assertRaises(ValueError):
                     cloud_database_path({"PRESUPUESTO_CLOUD_DB": str(path)})
+
+    def test_rejects_hardlinked_database_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cloud = Path(directory).resolve() / "cloud.sqlite"
+            original = cloud.with_name("original.sqlite")
+            original.write_bytes(b"synthetic")
+            auth = cloud.with_name(cloud.name + ".auth.sqlite")
+            os.link(original, cloud)
+            with self.assertRaises(ValueError):
+                cloud_database_path({"PRESUPUESTO_CLOUD_DB": str(cloud)})
+            cloud.unlink()
+            os.link(original, auth)
+            with self.assertRaises(ValueError):
+                authentication_database_path(cloud)
+            self.assertEqual(original.read_bytes(), b"synthetic")
+
+    def test_rejects_symbolic_database_aliases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cloud = Path(directory).resolve() / "cloud.sqlite"
+            original = cloud.with_name("original.sqlite")
+            original.write_bytes(b"synthetic")
+            try:
+                cloud.symlink_to(original)
+            except OSError as error:
+                self.skipTest(f"Symbolic links unavailable: {error}")
+            with self.assertRaises(ValueError):
+                cloud_database_path({"PRESUPUESTO_CLOUD_DB": str(cloud)})
+            cloud.unlink()
+            auth = cloud.with_name(cloud.name + ".auth.sqlite")
+            auth.symlink_to(original)
+            with self.assertRaises(ValueError):
+                authentication_database_path(cloud)

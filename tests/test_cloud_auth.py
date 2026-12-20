@@ -244,3 +244,28 @@ class CloudAuthTests(unittest.TestCase):
             self.assertEqual(self.request("/api/spaces/invite", "POST", body, **owner)["status"], 202)
         self.assertEqual(self.request("/api/spaces/invite", "POST", body, **owner)["status"], 429)
         self.assertEqual(mail.call_count, 5)
+
+    def test_session_rotation_and_csrf_binding(self):
+        body = {"email": self.email, "password": self.password}
+        first = self.request("/login", "POST", body)
+        self.assertEqual(first["status"], 200)
+        old_cookie = first["headers"]["Set-Cookie"].split(";")[0]
+        second = self.request("/login", "POST", body, cookie=old_cookie)
+        self.assertEqual(second["status"], 200)
+        header = second["headers"]["Set-Cookie"]
+        cookie = header.split(";")[0]
+        csrf = second["body"]["csrf"]
+        self.assertTrue(cookie.startswith("__Host-presupuesto="))
+        self.assertNotIn("domain=", header.lower())
+        self.assertNotEqual(cookie, old_cookie)
+        self.assertNotEqual(csrf, first["body"]["csrf"])
+        self.assertFalse(self.request("/session", cookie=old_cookie)["body"]["authenticated"])
+        self.assertEqual(self.request("/logout", "POST", {}, cookie=cookie,
+                                      csrf=first["body"]["csrf"])["status"], 403)
+        self.assertEqual(self.request("/logout", "POST", {}, cookie=cookie,
+                                      csrf=csrf, origin="")["status"], 403)
+        self.assertTrue(self.request("/session", cookie=cookie)["body"]["authenticated"])
+        logout = self.request("/logout", "POST", {}, cookie=cookie, csrf=csrf)
+        self.assertEqual(logout["status"], 200)
+        self.assertIn("Max-Age=0", logout["headers"]["Set-Cookie"])
+        self.assertFalse(self.request("/session", cookie=cookie)["body"]["authenticated"])

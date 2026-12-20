@@ -1,6 +1,8 @@
 import io
 import json
+import re
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from wsgiref.util import setup_testing_defaults
 from wsgiref.validate import validator
@@ -38,6 +40,61 @@ class WSGITests(unittest.TestCase):
             self.assertEqual(json.loads(manifest["body"])["display"], "standalone")
             self.assertEqual(manifest["headers"]["Cache-Control"], "no-store")
 
+    def test_local_chartjs_without_database(self):
+        expected = (Path(app.BASE) / "vendor/chartjs/chart.umd.js").read_bytes()
+        with patch.dict("os.environ", {"PRESUPUESTO_FINANCIAL_ENABLED": "false"}), \
+                patch.object(app, "db", side_effect=AssertionError("Database accessed")):
+            response = self.request("/vendor/chartjs/chart.umd.js", scheme="https")
+            self.assertEqual(response["status"], "200 OK")
+            self.assertEqual(response["headers"]["Content-Type"], "application/javascript")
+            self.assertEqual(response["headers"]["Cache-Control"], "no-store")
+            self.assertEqual(response["body"], expected)
+            self.assertIn(b"Chart.js v4.4.1", expected)
+            self.assertEqual(self.request("/vendor/chartjs/LICENSE.md", scheme="https")["status"],
+                             "503 Service Unavailable")
+
+    def test_account_pages_have_unique_script_nonces(self):
+        nonces = set()
+        for path in ("/login", "/forgot", "/resend", "/verify", "/reset", "/invite"):
+            for _ in range(2):
+                with self.subTest(path=path):
+                    response = self.request(path, scheme="https")
+                    self.assertEqual(response["status"], "200 OK")
+                    policy = response["headers"]["Content-Security-Policy"]
+                    match = re.search(r"script-src 'nonce-([A-Za-z0-9_-]+)';", policy)
+                    self.assertIsNotNone(match)
+                    nonce = match.group(1)
+                    self.assertNotIn(nonce, nonces)
+                    nonces.add(nonce)
+                    scripts = re.findall(rb"<script[^>]*>", response["body"])
+                    self.assertEqual(scripts, [f'<script nonce="{nonce}">'.encode()])
+                    self.assertIn("default-src 'none'", policy)
+                    self.assertIn("frame-ancestors 'none'", policy)
+                    self.assertEqual(response["headers"]["Cache-Control"], "no-store")
+
+    def test_financial_page_has_unique_script_nonces(self):
+        nonces = set()
+        with patch.dict("os.environ", {
+            "PRESUPUESTO_FINANCIAL_ENABLED": "true",
+            "PRESUPUESTO_UI_ENABLED": "true",
+        }), patch.object(app, "db", side_effect=AssertionError("Database accessed")):
+            for _ in range(3):
+                response = self.request("/", scheme="https")
+                self.assertEqual(response["status"], "200 OK")
+                policy = response["headers"]["Content-Security-Policy"]
+                match = re.search(r"script-src 'self' 'nonce-([A-Za-z0-9_-]+)';", policy)
+                self.assertIsNotNone(match)
+                nonce = match.group(1)
+                self.assertNotIn(nonce, nonces)
+                nonces.add(nonce)
+                scripts = re.findall(rb"<script[^>]*>", response["body"])
+                inline = [tag for tag in scripts if b"src=" not in tag]
+                self.assertEqual(inline, [f'<script nonce="{nonce}">'.encode()] * 2)
+                self.assertNotIn("'unsafe-eval'", policy)
+                self.assertNotIn("'unsafe-inline'", match.group(0))
+                self.assertIn("frame-ancestors 'none'", policy)
+                self.assertEqual(response["headers"]["Cache-Control"], "no-store")
+
     def test_financial_access_is_disabled(self):
         with patch.object(app, "db", side_effect=AssertionError("Database accessed")):
             for method in ("GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS"):
@@ -66,3 +123,18 @@ class WSGITests(unittest.TestCase):
                 self.assertIn(b'<html data-cloud="true"', response["body"])
                 self.assertEqual(response["headers"]["Cache-Control"], "no-store")
                 self.assertIn("text/html", response["headers"]["Content-Type"])
+
+    def test_replacement_response_discards_previous_output(self):
+        def late_failure(request, environ, method, path):
+            request.out({"private": "synthetic financial data"})
+            request.send_header("X-Previous-Response", "discard")
+            request.out({"error": "Financial service unavailable"}, status=503)
+
+        with patch.dict("os.environ", {"PRESUPUESTO_FINANCIAL_ENABLED": "true"}), \
+                patch("wsgi.handle_financial", side_effect=late_failure):
+            response = self.request("/api/summary", scheme="https")
+        self.assertEqual(response["status"], "503 Service Unavailable")
+        self.assertEqual(json.loads(response["body"]),
+                         {"error": "Financial service unavailable"})
+        self.assertNotIn("X-Previous-Response", response["headers"])
+        self.assertEqual(response["headers"]["Cache-Control"], "no-store")

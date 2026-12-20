@@ -1,6 +1,7 @@
 """Synthetic space database provisioning tests."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import os
 import sqlite3
 import unittest
 from unittest.mock import patch
@@ -58,4 +59,17 @@ class SpaceDatabaseTests(unittest.TestCase):
                     provision_space_database(cloud, 1)
             self.assertFalse(path.exists())
             self.assertEqual(list(path.parent.iterdir()), [])
+            self.assertTrue(provision_space_database(cloud, 1).is_file())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions required")
+    def test_rejects_non_private_space_directory(self):
+        with TemporaryDirectory() as directory:
+            cloud = Path(directory) / "cloud.sqlite"
+            root = cloud.with_name(cloud.name + ".spaces")
+            root.mkdir()
+            root.chmod(0o755)
+            with self.assertRaises(ValueError):
+                provision_space_database(cloud, 1)
+            self.assertEqual(list(root.iterdir()), [])
+            root.chmod(0o700)
             self.assertTrue(provision_space_database(cloud, 1).is_file())

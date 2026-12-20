@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#292c34">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="/vendor/chartjs/chart.umd.js"></script>
 <style>
 :root{--bg:#eef1f5;--fg:#14213d;--card:#fff;--bd:#d5dbe5;--in:#2f5fd0;--out:#c8453a;--mu:#68738a}
 @media(prefers-color-scheme:dark){:root{--bg:#12161f;--fg:#e8ecf4;--card:#1b212d;--bd:#2d3647;--in:#6f97ff;--out:#ff8176;--mu:#93a0b8}}
@@ -134,13 +134,13 @@ table{font-size:14px}
 #cloudSpaceBar select{width:100%;min-height:44px;margin-top:4px}
 #cloudSpaceError{color:#b44b53;margin:4px 0}
 </style></head><body>
-<nav aria-label="Navegación principal"><button id="t-d" onclick="tab('d')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/></svg><span>Inicio</span></button><button id="t-m" onclick="tab('m')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"/></svg><span>Movimientos</span></button><button id="t-b" onclick="tab('b')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-5 5h2"/></svg><span>Presupuesto</span></button><button id="t-p" onclick="tab('p')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18M7 15l5-5 4 3 5-7"/></svg><span>Patrimonio</span></button><button id="t-i" onclick="tab('i')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Más</span></button></nav>
+<nav aria-label="Navegación principal"><button id="t-d" data-handler-click="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/></svg><span>Inicio</span></button><button id="t-m" data-handler-click="2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"/></svg><span>Movimientos</span></button><button id="t-b" data-handler-click="3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-5 5h2"/></svg><span>Presupuesto</span></button><button id="t-p" data-handler-click="4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18M7 15l5-5 4 3 5-7"/></svg><span>Patrimonio</span></button><button id="t-i" data-handler-click="5"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Más</span></button></nav>
 
 <main>
-<div id="cloudSpaceBar" hidden><label for="cloudSpaceSelect">Espacio activo</label><select id="cloudSpaceSelect" onchange="switchCloudSpace()"></select><p id="cloudSpaceError" role="alert" hidden></p><button class="b" type="button" onclick="openCloudManagement()">Gestionar espacios</button></div>
+<div id="cloudSpaceBar" hidden><label for="cloudSpaceSelect">Espacio activo</label><select id="cloudSpaceSelect" data-handler-change="6"></select><p id="cloudSpaceError" role="alert" hidden></p><button class="b" type="button" data-handler-click="7">Gestionar espacios</button></div>
 <dialog id="cloudManagement" aria-labelledby="cloudManagementTitle">
- <div class="movement-heading"><h2 id="cloudManagementTitle">Gestionar espacios</h2><button class="b" type="button" onclick="this.closest('dialog').close()" aria-label="Cerrar">✕</button></div>
- <form id="cloudCreateForm" onsubmit="createCloudSpace(event)">
+ <div class="movement-heading"><h2 id="cloudManagementTitle">Gestionar espacios</h2><button class="b" type="button" data-handler-click="8" aria-label="Cerrar">✕</button></div>
+ <form id="cloudCreateForm" data-handler-submit="9">
   <label for="cloudSpaceName">Nombre del nuevo espacio compartido</label>
   <input id="cloudSpaceName" required maxlength="100" autocomplete="off">
   <button class="b" type="submit">Crear espacio</button>
@@ -149,28 +149,28 @@ table{font-size:14px}
  <h3>Miembros del espacio activo</h3>
  <div id="cloudMemberList"></div>
  <div id="cloudInvitationList"></div>
- <form id="cloudInviteForm" hidden onsubmit="inviteCloudMember(event)">
+ <form id="cloudInviteForm" hidden data-handler-submit="10">
   <label for="cloudInviteEmail">Correo electrónico</label>
   <input id="cloudInviteEmail" type="email" required maxlength="254">
   <button class="b" type="submit">Enviar invitación</button>
  </form>
- <button id="cloudLeave" class="b" hidden onclick="cloudMembershipAction('leave',{},'¿Abandonar este espacio?')">Abandonar espacio</button>
- <div id="cloudMemberConfirm" hidden><p id="cloudMemberConfirmText"></p><button class="b" id="cloudMemberConfirmYes">Confirmar</button><button class="b" onclick="$('#cloudMemberConfirm').hidden=true">Cancelar</button></div>
+ <button id="cloudLeave" class="b" hidden data-handler-click="11">Abandonar espacio</button>
+ <div id="cloudMemberConfirm" hidden><p id="cloudMemberConfirmText"></p><button class="b" id="cloudMemberConfirmYes">Confirmar</button><button class="b" data-handler-click="12">Cancelar</button></div>
  </div>
- <p id="cloudManagementStatus" role="status"></p><button class="b" type="button" id="cloudLogout" onclick="logoutCloud()">Cerrar sesión</button>
+ <p id="cloudManagementStatus" role="status"></p><button class="b" type="button" id="cloudLogout" data-handler-click="13">Cerrar sesión</button>
 </dialog>
 <section id="d" hidden aria-labelledby="heading-d">
- <div class="movement-heading"><h1 id="heading-d">Resumen</h1><button class="b" onclick="dashboardNewMovement()" aria-label="Registrar movimiento">+</button></div>
- <div class="row movement-month"><button class="b" onclick="shiftDashboardMonth(-1)" aria-label="Mes anterior">‹</button><input id="dashboardMonth" type="month" aria-label="Mes del resumen" onchange="dash()"><button class="b" onclick="shiftDashboardMonth(1)" aria-label="Mes siguiente">›</button></div>
+ <div class="movement-heading"><h1 id="heading-d">Resumen</h1><button class="b" data-handler-click="14" aria-label="Registrar movimiento">+</button></div>
+ <div class="row movement-month"><button class="b" data-handler-click="15" aria-label="Mes anterior">‹</button><input id="dashboardMonth" type="month" aria-label="Mes del resumen" data-handler-change="16"><button class="b" data-handler-click="17" aria-label="Mes siguiente">›</button></div>
  <div class="dashboard-hero" id="dashboardWorth" aria-live="polite">Cargando patrimonio…</div>
  <div class="k dashboard-kpis" id="dashboardTotals"></div>
  <div class="card dashboard-block" id="dashboardBalance"></div>
  <div class="card dashboard-block" id="dashboardBudget"></div>
- <div class="dashboard-block"><div class="movement-heading"><h2>Últimos movimientos</h2><button class="dashboard-link" onclick="dashboardMovements()">Ver todos</button></div><div id="dashboardRecent"></div></div>
- <button class="b dashboard-quick" onclick="dashboardNewMovement()">+ Registrar movimiento</button>
- <details class="entry-disclosure dashboard-block" id="dashboardAnalytics" ontoggle="if(this.open)draw()"><summary>Análisis y gráficos</summary>
- <div class="row"><select id="yy" onchange="draw()"></select>
- <select id="mm" onchange="draw()"><option value="">Todo el año</option></select></div>
+ <div class="dashboard-block"><div class="movement-heading"><h2>Últimos movimientos</h2><button class="dashboard-link" data-handler-click="18">Ver todos</button></div><div id="dashboardRecent"></div></div>
+ <button class="b dashboard-quick" data-handler-click="19">+ Registrar movimiento</button>
+ <details class="entry-disclosure dashboard-block" id="dashboardAnalytics" data-handler-toggle="20"><summary>Análisis y gráficos</summary>
+ <div class="row"><select id="yy" data-handler-change="21"></select>
+ <select id="mm" data-handler-change="22"><option value="">Todo el año</option></select></div>
  <div class="k" id="kpi"></div>
  <div class="g">
   <div class="card"><b>Gasto por categoría</b><div class="w"><canvas id="c1"></canvas></div></div>
@@ -181,28 +181,28 @@ table{font-size:14px}
 </section>
 
 <section id="m" hidden aria-labelledby="heading-m">
- <div class="movement-heading"><h1 id="heading-m">Movimientos</h1><button class="b" onclick="openMovement()" aria-label="Nuevo movimiento">+</button></div>
-<dialog id="movementForm" aria-labelledby="movementFormTitle"><div class="movement-heading"><h2 id="movementFormTitle">Nuevo movimiento</h2><button class="b" onclick="closeMovement()" aria-label="Cerrar">✕</button></div><div class="card row movement-fields">
-  <input id="fd" type="date"><select id="fk" onchange="movementAccounts()"><option>gasto</option><option>ingreso</option><option>ahorro</option><option value="goal_in">Aportar a objetivo</option><option value="goal_out">Retirar de objetivo</option></select><select id="movementGoal" hidden aria-label="Objetivo" onchange="goalLimit()"></select><p id="movementGoalLimit" class="mu" hidden></p>
+ <div class="movement-heading"><h1 id="heading-m">Movimientos</h1><button class="b" data-handler-click="23" aria-label="Nuevo movimiento">+</button></div>
+<dialog id="movementForm" aria-labelledby="movementFormTitle"><div class="movement-heading"><h2 id="movementFormTitle">Nuevo movimiento</h2><button class="b" data-handler-click="24" aria-label="Cerrar">✕</button></div><div class="card row movement-fields">
+  <input id="fd" type="date"><select id="fk" data-handler-change="25"><option>gasto</option><option>ingreso</option><option>ahorro</option><option value="goal_in">Aportar a objetivo</option><option value="goal_out">Retirar de objetivo</option></select><select id="movementGoal" hidden aria-label="Objetivo" data-handler-change="26"></select><p id="movementGoalLimit" class="mu" hidden></p>
   <input id="fc" list="dl" placeholder="Categoría"><input id="fn" placeholder="Concepto" size="24"><input id="ft" placeholder="Etiquetas (coma)" size="14"><input id="fx" list="da" value="" size="7" required placeholder="Cuenta" aria-label="Cuenta"><input id="fy" list="da" placeholder="Cuenta destino" aria-label="Cuenta destino" hidden><datalist id="da"></datalist><span id="txerror" role="alert"></span>
-  <input id="fa" placeholder="Importe" size="9" onkeydown="if(event.key=='Enter')add()">
-  <button class="b" onclick="add()">Guardar movimiento</button><datalist id="dl"></datalist>
+  <input id="fa" placeholder="Importe" size="9" data-handler-keydown="27">
+  <button class="b" data-handler-click="28">Guardar movimiento</button><datalist id="dl"></datalist>
  </div></dialog>
- <div class="row movement-month"><button class="b" onclick="shiftMovementMonth(-1)" aria-label="Mes anterior">‹</button><input id="mon" type="month" onchange="list()" aria-label="Mes"><button class="b" onclick="shiftMovementMonth(1)" aria-label="Mes siguiente">›</button></div>
+ <div class="row movement-month"><button class="b" data-handler-click="29" aria-label="Mes anterior">‹</button><input id="mon" type="month" data-handler-change="30" aria-label="Mes"><button class="b" data-handler-click="31" aria-label="Mes siguiente">›</button></div>
  <div class="k" id="movementTotals"></div>
- <div class="movement-filters"><input id="movementSearch" type="search" placeholder="Buscar movimiento" aria-label="Buscar movimiento" oninput="renderMovements()"><select id="tf" onchange="renderMovements()" aria-label="Filtrar etiquetas"><option value="">Todas las etiquetas</option></select><select id="movementAccountFilter" onchange="renderMovements()" aria-label="Filtrar cuenta"><option value="">Todas las cuentas</option></select><select id="movementKind" onchange="renderMovements()" aria-label="Filtrar tipo"><option value="">Todos los tipos</option><option value="gasto">Gastos</option><option value="ingreso">Ingresos</option><option value="ahorro">Transferencias</option><option value="goal_in">Aportaciones a objetivos</option><option value="goal_out">Retiradas de objetivos</option></select></div>
+ <div class="movement-filters"><input id="movementSearch" type="search" placeholder="Buscar movimiento" aria-label="Buscar movimiento" data-handler-input="32"><select id="tf" data-handler-change="33" aria-label="Filtrar etiquetas"><option value="">Todas las etiquetas</option></select><select id="movementAccountFilter" data-handler-change="34" aria-label="Filtrar cuenta"><option value="">Todas las cuentas</option></select><select id="movementKind" data-handler-change="35" aria-label="Filtrar tipo"><option value="">Todos los tipos</option><option value="gasto">Gastos</option><option value="ingreso">Ingresos</option><option value="ahorro">Transferencias</option><option value="goal_in">Aportaciones a objetivos</option><option value="goal_out">Retiradas de objetivos</option></select></div>
  <p class="mu" id="tot"></p><div id="tb"></div><div id="goalMovementHistory"></div>
- <dialog id="movementDetail" aria-labelledby="movementDetailTitle"><div class="movement-heading"><h2 id="movementDetailTitle">Movimiento</h2><button class="b" onclick="this.closest('dialog').close()" aria-label="Cerrar">✕</button></div><div id="movementDetailBody"></div></dialog><dialog id="movementDelete" aria-labelledby="movementDeleteTitle"><h2 id="movementDeleteTitle">Eliminar movimiento</h2><p>¿Quieres eliminar este movimiento? Esta acción no se puede deshacer. Si es recurrente, solo se elimina esta ocurrencia.</p><p id="movementDeleteError" role="alert"></p><div class="row"><button class="b" autofocus onclick="this.closest('dialog').close()">Cancelar</button><button class="b" id="movementDeleteConfirm" style="background:var(--out)" onclick="confirmMovementDelete()">Eliminar definitivamente</button></div></dialog>
+ <dialog id="movementDetail" aria-labelledby="movementDetailTitle"><div class="movement-heading"><h2 id="movementDetailTitle">Movimiento</h2><button class="b" data-handler-click="36" aria-label="Cerrar">✕</button></div><div id="movementDetailBody"></div></dialog><dialog id="movementDelete" aria-labelledby="movementDeleteTitle"><h2 id="movementDeleteTitle">Eliminar movimiento</h2><p>¿Quieres eliminar este movimiento? Esta acción no se puede deshacer. Si es recurrente, solo se elimina esta ocurrencia.</p><p id="movementDeleteError" role="alert"></p><div class="row"><button class="b" autofocus data-handler-click="37">Cancelar</button><button class="b" id="movementDeleteConfirm" style="background:var(--out)" data-handler-click="38">Eliminar definitivamente</button></div></dialog>
 </section>
 
 <section id="b" hidden aria-labelledby="heading-b">
- <div class="movement-heading"><h1 id="heading-b">Presupuestos</h1><button class="b" onclick="openBudget()" aria-label="Nuevo presupuesto">+</button></div>
- <div class="row movement-month"><button class="b" onclick="shiftBudgetMonth(-1)" aria-label="Mes anterior">‹</button><input id="bm" type="month" onchange="budget()" aria-label="Mes del presupuesto"><button class="b" onclick="shiftBudgetMonth(1)" aria-label="Mes siguiente">›</button></div>
+ <div class="movement-heading"><h1 id="heading-b">Presupuestos</h1><button class="b" data-handler-click="39" aria-label="Nuevo presupuesto">+</button></div>
+ <div class="row movement-month"><button class="b" data-handler-click="40" aria-label="Mes anterior">‹</button><input id="bm" type="month" data-handler-change="41" aria-label="Mes del presupuesto"><button class="b" data-handler-click="42" aria-label="Mes siguiente">›</button></div>
  <div class="dashboard-hero" id="budgetSummary"></div>
  <div id="bl"></div>
- <button class="b dashboard-quick" onclick="openBudget()">+ Nuevo presupuesto</button>
- <dialog id="budgetForm" aria-labelledby="budgetTitle"><div class="movement-heading"><h2 id="budgetTitle">Nuevo presupuesto</h2><button class="b" onclick="this.closest('dialog').close()" aria-label="Cerrar">✕</button></div>
- <form class="card budget-fields" onsubmit="event.preventDefault();saveBudgetForm()">
+ <button class="b dashboard-quick" data-handler-click="43">+ Nuevo presupuesto</button>
+ <dialog id="budgetForm" aria-labelledby="budgetTitle"><div class="movement-heading"><h2 id="budgetTitle">Nuevo presupuesto</h2><button class="b" data-handler-click="44" aria-label="Cerrar">✕</button></div>
+ <form class="card budget-fields" data-handler-submit="45">
  <label>Importe (€)<input id="budgetAmount" type="number" min="0.01" step="0.01" required inputmode="decimal"></label>
  <label>Categoría<input id="budgetCategory" list="budgetCategories" required placeholder="Selecciona o escribe una categoría"></label><datalist id="budgetCategories"></datalist>
  <small class="mu">Puedes escribir una categoría nueva.</small>
@@ -213,37 +213,37 @@ table{font-size:14px}
  </form></dialog>
 </section>
 <section id="p" hidden aria-labelledby="heading-p">
- <div class="movement-heading"><h1 id="heading-p">Patrimonio</h1><button class="b" onclick="openWealthAccount()" aria-label="Nueva cuenta">+</button></div>
+ <div class="movement-heading"><h1 id="heading-p">Patrimonio</h1><button class="b" data-handler-click="46" aria-label="Nueva cuenta">+</button></div>
  <div class="dashboard-hero" id="pk"></div>
- <div class="card dashboard-block"><div class="wealth-ranges" id="wealthRanges"><button class="b" onclick="wealthRange(1)">1M</button><button class="b" onclick="wealthRange(3)">3M</button><button class="b" onclick="wealthRange(6)">6M</button><button class="b" onclick="wealthRange(12)">1A</button><button class="b" onclick="wealthRange(0)">Todo</button></div><div id="wealthChart"></div></div>
+ <div class="card dashboard-block"><div class="wealth-ranges" id="wealthRanges"><button class="b" data-handler-click="47">1M</button><button class="b" data-handler-click="48">3M</button><button class="b" data-handler-click="49">6M</button><button class="b" data-handler-click="50">1A</button><button class="b" data-handler-click="51">Todo</button></div><div id="wealthChart"></div></div>
  <div class="card dashboard-block"><h2>Distribución</h2><div id="wealthAllocation"></div></div>
  <div class="dashboard-block"><h2>Mis cuentas</h2><div id="pa"></div></div>
  <details class="entry-disclosure"><summary>Historial de saldos y valoraciones</summary><div id="pl"></div></details>
- <dialog id="wealthForm"><div class="movement-heading"><h2 id="wealthFormTitle">Nueva cuenta</h2><button class="b" onclick="this.closest('dialog').close()">✕</button></div><div class="card row movement-fields"><input id="ba" placeholder="Nombre de cuenta" list="da"><select id="wealthType"><option value="cash">Cuenta bancaria</option><option value="investment">Inversión</option></select><button class="b" onclick="saveWealthAccount()">Guardar cuenta</button><p id="wealthAccountError" role="alert"></p></div></dialog>
- <dialog id="wealthValueForm"><div class="movement-heading"><h2 id="wealthValueTitle">Actualizar saldo</h2><button class="b" onclick="this.closest('dialog').close()">✕</button></div><div class="card row movement-fields"><p id="wealthValueAccount"></p><input id="bd" type="date"><input id="bv" inputmode="decimal" placeholder="Importe"><p id="wealthValueHint" class="mu"></p><button class="b" onclick="addBal()">Guardar</button><p id="wealthValueError" role="alert"></p></div></dialog>
+ <dialog id="wealthForm"><div class="movement-heading"><h2 id="wealthFormTitle">Nueva cuenta</h2><button class="b" data-handler-click="52">✕</button></div><div class="card row movement-fields"><input id="ba" placeholder="Nombre de cuenta" list="da"><select id="wealthType"><option value="cash">Cuenta bancaria</option><option value="investment">Inversión</option></select><button class="b" data-handler-click="53">Guardar cuenta</button><p id="wealthAccountError" role="alert"></p></div></dialog>
+ <dialog id="wealthValueForm"><div class="movement-heading"><h2 id="wealthValueTitle">Actualizar saldo</h2><button class="b" data-handler-click="54">✕</button></div><div class="card row movement-fields"><p id="wealthValueAccount"></p><input id="bd" type="date"><input id="bv" inputmode="decimal" placeholder="Importe"><p id="wealthValueHint" class="mu"></p><button class="b" data-handler-click="55">Guardar</button><p id="wealthValueError" role="alert"></p></div></dialog>
 </section>
 <section id="o" hidden aria-labelledby="heading-o">
- <div class="movement-heading"><h1 id="heading-o">Objetivos</h1><button class="b" onclick="openGoal()" aria-label="Nuevo objetivo">+</button></div>
- <button class="b back-link" onclick="tab('i')">← Más</button>
+ <div class="movement-heading"><h1 id="heading-o">Objetivos</h1><button class="b" data-handler-click="56" aria-label="Nuevo objetivo">+</button></div>
+ <button class="b back-link" data-handler-click="57">← Más</button>
  <div class="dashboard-hero" id="goalSummary"></div>
  <div id="gl"></div>
- <button class="b dashboard-quick" onclick="openGoal()">+ Nuevo objetivo</button>
- <dialog id="goalForm"><div class="movement-heading"><h2 id="goalTitle">Nuevo objetivo</h2><button class="b" onclick="this.closest('dialog').close()">✕</button></div>
- <div class="card row movement-fields"><label>Nombre<input id="gn" placeholder="Viaje, fondo de emergencia…"></label><label>Importe objetivo<input id="gt" inputmode="decimal"></label><label>Fecha límite (opcional)<input id="gd" type="date"></label><label>Asignación<select id="goalAccount"></select></label><p class="mu">La cuenta preferida es opcional. Puedes reservar dinero de varias cuentas desde Movimientos.</p><button class="b" onclick="addGoal()">Guardar objetivo</button><p id="goalError" role="alert"></p></div></dialog>
- <dialog id="goalAdjust"><h2 id="goalAdjustTitle"></h2><label>Operación<select id="goalDirection"><option value="1">Añadir ahorro</option><option value="-1">Retirar ahorro</option></select></label><label>Importe<input id="goalAmount" inputmode="decimal"></label><p class="mu">No crea movimientos bancarios.</p><p id="goalAdjustError" role="alert"></p><div class="row"><button class="b" onclick="this.closest('dialog').close()">Cancelar</button><button class="b" onclick="goalAdd()">Guardar</button></div></dialog>
- <dialog id="goalDelete"><h2>Eliminar objetivo</h2><p>Se eliminará la asignación, no el dinero de tus cuentas.</p><div class="row"><button class="b" onclick="this.closest('dialog').close()">Cancelar</button><button class="b" onclick="deleteGoal()">Eliminar</button></div></dialog>
+ <button class="b dashboard-quick" data-handler-click="58">+ Nuevo objetivo</button>
+ <dialog id="goalForm"><div class="movement-heading"><h2 id="goalTitle">Nuevo objetivo</h2><button class="b" data-handler-click="59">✕</button></div>
+ <div class="card row movement-fields"><label>Nombre<input id="gn" placeholder="Viaje, fondo de emergencia…"></label><label>Importe objetivo<input id="gt" inputmode="decimal"></label><label>Fecha límite (opcional)<input id="gd" type="date"></label><label>Asignación<select id="goalAccount"></select></label><p class="mu">La cuenta preferida es opcional. Puedes reservar dinero de varias cuentas desde Movimientos.</p><button class="b" data-handler-click="60">Guardar objetivo</button><p id="goalError" role="alert"></p></div></dialog>
+ <dialog id="goalAdjust"><h2 id="goalAdjustTitle"></h2><label>Operación<select id="goalDirection"><option value="1">Añadir ahorro</option><option value="-1">Retirar ahorro</option></select></label><label>Importe<input id="goalAmount" inputmode="decimal"></label><p class="mu">No crea movimientos bancarios.</p><p id="goalAdjustError" role="alert"></p><div class="row"><button class="b" data-handler-click="61">Cancelar</button><button class="b" data-handler-click="62">Guardar</button></div></dialog>
+ <dialog id="goalDelete"><h2>Eliminar objetivo</h2><p>Se eliminará la asignación, no el dinero de tus cuentas.</p><div class="row"><button class="b" data-handler-click="63">Cancelar</button><button class="b" data-handler-click="64">Eliminar</button></div></dialog>
 </section>
-<section id="i" hidden aria-labelledby="heading-i"><h1 id="heading-i">Más</h1><div id="settingsHub"><p class="mu">Gestiona tus finanzas</p><h3>Planificación</h3><div class="card settings-group"><button class="settings-item"  aria-label="Objetivos" onclick="tab('o')"><span class="settings-icon" aria-hidden="true">◎</span><span><strong>Objetivos</strong><small>Metas y ahorro reservado</small></span><span aria-hidden="true">›</span></button><button class="settings-item"  onclick="openSettings('rec')"><span class="settings-icon" aria-hidden="true">↻</span><span><strong>Movimientos recurrentes</strong><small>Ingresos, gastos y transferencias</small></span><span aria-hidden="true">›</span></button></div><h3>Organización</h3><div class="card settings-group"><button class="settings-item"  onclick="tab('p')"><span class="settings-icon" aria-hidden="true">▣</span><span><strong>Cuentas</strong><small>Saldos y cuentas bancarias</small></span><span aria-hidden="true">›</span></button><button class="settings-item"  onclick="openSettings('cats')"><span class="settings-icon" aria-hidden="true">◇</span><span><strong>Categorías</strong><small>Renombrar o fusionar</small></span><span aria-hidden="true">›</span></button><button class="settings-item"  onclick="openSettings('rules')"><span class="settings-icon" aria-hidden="true">⚙</span><span><strong>Reglas automáticas</strong><small>Clasificación de movimientos</small></span><span aria-hidden="true">›</span></button></div><h3>Datos</h3><div class="card settings-group"><button class="settings-item"  onclick="openSettings('import')"><span class="settings-icon" aria-hidden="true">↑</span><span><strong>Importar Excel</strong><small>Importar movimientos y saldos</small></span><span aria-hidden="true">›</span></button><button class="settings-item"  onclick="openSettings('data')"><span class="settings-icon" aria-hidden="true">◇</span><span><strong>Gestión de datos</strong><small>Eliminar datos importados o movimientos</small></span><span aria-hidden="true">›</span></button></div></div><div class="settings-panel" id="settings-import" hidden><button class="b back-link" onclick="settingsHome()">← Más</button><h2>Importar Excel</h2><details class="entry-disclosure"><summary>Importar Excel</summary> <div class="card">
+<section id="i" hidden aria-labelledby="heading-i"><h1 id="heading-i">Más</h1><div id="settingsHub"><p class="mu">Gestiona tus finanzas</p><h3>Planificación</h3><div class="card settings-group"><button class="settings-item"  aria-label="Objetivos" data-handler-click="65"><span class="settings-icon" aria-hidden="true">◎</span><span><strong>Objetivos</strong><small>Metas y ahorro reservado</small></span><span aria-hidden="true">›</span></button><button class="settings-item"  data-handler-click="66"><span class="settings-icon" aria-hidden="true">↻</span><span><strong>Movimientos recurrentes</strong><small>Ingresos, gastos y transferencias</small></span><span aria-hidden="true">›</span></button></div><h3>Organización</h3><div class="card settings-group"><button class="settings-item"  data-handler-click="67"><span class="settings-icon" aria-hidden="true">▣</span><span><strong>Cuentas</strong><small>Saldos y cuentas bancarias</small></span><span aria-hidden="true">›</span></button><button class="settings-item"  data-handler-click="68"><span class="settings-icon" aria-hidden="true">◇</span><span><strong>Categorías</strong><small>Renombrar o fusionar</small></span><span aria-hidden="true">›</span></button><button class="settings-item"  data-handler-click="69"><span class="settings-icon" aria-hidden="true">⚙</span><span><strong>Reglas automáticas</strong><small>Clasificación de movimientos</small></span><span aria-hidden="true">›</span></button></div><h3>Datos</h3><div class="card settings-group"><button class="settings-item"  data-handler-click="70"><span class="settings-icon" aria-hidden="true">↑</span><span><strong>Importar Excel</strong><small>Importar movimientos y saldos</small></span><span aria-hidden="true">›</span></button><button class="settings-item"  data-handler-click="71"><span class="settings-icon" aria-hidden="true">◇</span><span><strong>Gestión de datos</strong><small>Eliminar datos importados o movimientos</small></span><span aria-hidden="true">›</span></button></div></div><div class="settings-panel" id="settings-import" hidden><button class="b back-link" data-handler-click="72">← Más</button><h2>Importar Excel</h2><details class="entry-disclosure"><summary>Importar Excel</summary> <div class="card">
   <b>Importar tu Excel de presupuesto</b><p class="mu">Descárgalo de Google Sheets (Archivo → Descargar → .xlsx) y súbelo. Lee las hojas 2024, 2025, 2026… y crea un movimiento por categoría y mes. Si hay una hoja «Saldo total», importa también los saldos por cuenta. Importarlo otra vez reemplaza lo importado antes.</p>
-  <div class="row"><input id="file" type="file" accept=".xlsx"><button class="b" onclick="upload()">Importar</button></div><div id="res"></div>
+  <div class="row"><input id="file" type="file" accept=".xlsx"><button class="b" data-handler-click="73">Importar</button></div><div id="res"></div>
  </div></details>
-<p id="settingsStatus-import" role="status"></p></div><div class="settings-panel" id="settings-data" hidden><button class="b back-link" onclick="settingsHome()">← Más</button><h2>Gestión de datos</h2><details class="entry-disclosure"><summary>Gestionar borrado de datos</summary> <div class="card row"><button class="b" onclick="wipe('imports')">Borrar lo importado</button><button class="b" onclick="wipe('all')" style="background:var(--out)">Borrar todo</button><span class="mu">«Lo importado» son los datos que vinieron de Excel; los fijos y lo escrito a mano se conservan.</span></div></details>
-<p id="settingsStatus-data" role="status"></p></div><div class="settings-panel" id="settings-rec" hidden><button class="b back-link" onclick="settingsHome()">← Más</button><h2>Movimientos recurrentes</h2> <div class="card"><p class="mu">Se crean solos cada mes desde el mes indicado. Al borrar uno se quitan también sus movimientos de este mes en adelante. «Destino» (solo ahorro) es la cuenta que recibe el dinero.</p>
-<details class="entry-disclosure"><summary>+ Nuevo movimiento fijo</summary>  <div class="row"><select id="rk" onchange="recurringAccounts()"><option>gasto</option><option>ingreso</option><option>ahorro</option></select><input id="rg" list="dl" placeholder="Categoría"><input id="rn" placeholder="Concepto" size="22"><input id="ra" placeholder="Importe" size="8"><input id="rd" type="number" min="1" max="31" value="1" style="width:64px" title="Día del mes"><input id="rx" list="da" value="" size="7" title="Cuenta"><input id="ry" hidden list="da" placeholder="Destino" size="9"><input id="rs" type="month" title="Desde"><button class="b" onclick="addRec()">Añadir</button></div><span id="recerror" role="alert"></span></details><div id="rl"></div></div>
-<p id="settingsStatus-rec" role="status"></p></div><div class="settings-panel" id="settings-rules" hidden><button class="b back-link" onclick="settingsHome()">← Más</button><h2>Reglas automáticas</h2> <div class="card"><p class="mu">Al añadir un movimiento sin categoría, si el concepto contiene el texto, se asignan la categoría y las etiquetas.</p>
-<details class="entry-disclosure"><summary>+ Nueva regla</summary>  <div class="row"><input id="rp" placeholder="Concepto contiene…"><input id="rc" list="dl" placeholder="Categoría"><input id="rt" placeholder="Etiquetas (coma)"><button class="b" onclick="addRule()">Añadir regla</button><button class="b" onclick="applyRules()">Aplicar a lo existente</button></div></details><div id="rr"></div></div>
-<p id="settingsStatus-rules" role="status"></p></div><div class="settings-panel" id="settings-cats" hidden><button class="b back-link" onclick="settingsHome()">← Más</button><h2>Categorías</h2><details class="entry-disclosure"><summary>Renombrar categoría</summary> <div class="card row"><select id="cs"></select><input id="nw" placeholder="Nuevo nombre (si ya existe, se fusionan)"><button class="b" onclick="ren()">Aplicar</button></div></details>
-<p id="settingsStatus-cats" role="status"></p></div><dialog id="settingsConfirm"><h2>Confirmar operación</h2><p id="settingsConfirmText"></p><p id="settingsConfirmError" role="alert"></p><div class="row"><button class="b" onclick="this.closest('dialog').close()">Cancelar</button><button class="b" id="settingsConfirmButton" style="background:var(--out)" onclick="confirmSettingsAction()">Confirmar</button></div></dialog>
+<p id="settingsStatus-import" role="status"></p></div><div class="settings-panel" id="settings-data" hidden><button class="b back-link" data-handler-click="74">← Más</button><h2>Gestión de datos</h2><details class="entry-disclosure"><summary>Gestionar borrado de datos</summary> <div class="card row"><button class="b" data-handler-click="75">Borrar lo importado</button><button class="b" data-handler-click="76" style="background:var(--out)">Borrar todo</button><span class="mu">«Lo importado» son los datos que vinieron de Excel; los fijos y lo escrito a mano se conservan.</span></div></details>
+<p id="settingsStatus-data" role="status"></p></div><div class="settings-panel" id="settings-rec" hidden><button class="b back-link" data-handler-click="77">← Más</button><h2>Movimientos recurrentes</h2> <div class="card"><p class="mu">Se crean solos cada mes desde el mes indicado. Al borrar uno se quitan también sus movimientos de este mes en adelante. «Destino» (solo ahorro) es la cuenta que recibe el dinero.</p>
+<details class="entry-disclosure"><summary>+ Nuevo movimiento fijo</summary>  <div class="row"><select id="rk" data-handler-change="78"><option>gasto</option><option>ingreso</option><option>ahorro</option></select><input id="rg" list="dl" placeholder="Categoría"><input id="rn" placeholder="Concepto" size="22"><input id="ra" placeholder="Importe" size="8"><input id="rd" type="number" min="1" max="31" value="1" style="width:64px" title="Día del mes"><input id="rx" list="da" value="" size="7" title="Cuenta"><input id="ry" hidden list="da" placeholder="Destino" size="9"><input id="rs" type="month" title="Desde"><button class="b" data-handler-click="79">Añadir</button></div><span id="recerror" role="alert"></span></details><div id="rl"></div></div>
+<p id="settingsStatus-rec" role="status"></p></div><div class="settings-panel" id="settings-rules" hidden><button class="b back-link" data-handler-click="80">← Más</button><h2>Reglas automáticas</h2> <div class="card"><p class="mu">Al añadir un movimiento sin categoría, si el concepto contiene el texto, se asignan la categoría y las etiquetas.</p>
+<details class="entry-disclosure"><summary>+ Nueva regla</summary>  <div class="row"><input id="rp" placeholder="Concepto contiene…"><input id="rc" list="dl" placeholder="Categoría"><input id="rt" placeholder="Etiquetas (coma)"><button class="b" data-handler-click="81">Añadir regla</button><button class="b" data-handler-click="82">Aplicar a lo existente</button></div></details><div id="rr"></div></div>
+<p id="settingsStatus-rules" role="status"></p></div><div class="settings-panel" id="settings-cats" hidden><button class="b back-link" data-handler-click="83">← Más</button><h2>Categorías</h2><details class="entry-disclosure"><summary>Renombrar categoría</summary> <div class="card row"><select id="cs"></select><input id="nw" placeholder="Nuevo nombre (si ya existe, se fusionan)"><button class="b" data-handler-click="84">Aplicar</button></div></details>
+<p id="settingsStatus-cats" role="status"></p></div><dialog id="settingsConfirm"><h2>Confirmar operación</h2><p id="settingsConfirmText"></p><p id="settingsConfirmError" role="alert"></p><div class="row"><button class="b" data-handler-click="85">Cancelar</button><button class="b" id="settingsConfirmButton" style="background:var(--out)" data-handler-click="86">Confirmar</button></div></dialog>
 </section>
 </main>
 
@@ -440,17 +440,17 @@ async function dash(){
  const history=N.dates.map((date,i)=>({date,value:Object.values(N.accounts).reduce((s,v)=>s+v[i],0)})).filter(x=>x.date.slice(0,7)<=month);
  const current=history.at(-1)?.value||0,previous=history.filter(x=>x.date.slice(0,7)<month).at(-1)?.value||0,delta=current-previous;
  const signed=v=>(v>0?'+':'')+eur(v);
- $('#dashboardWorth').innerHTML='<small>Patrimonio total</small><strong id="dashboardWorthValue">'+eur(current)+'</strong><span>'+signed(delta)+' respecto al mes anterior</span>'+dashboardSpark(history.slice(-31).map(x=>x.value))+'<button onclick="tab(\'p\')">Ver patrimonio ›</button>';
+ $('#dashboardWorth').innerHTML='<small>Patrimonio total</small><strong id="dashboardWorthValue">'+eur(current)+'</strong><span>'+signed(delta)+' respecto al mes anterior</span>'+dashboardSpark(history.slice(-31).map(x=>x.value))+'<button data-action="wealth">Ver patrimonio ›</button>';
  $('#dashboardTotals').innerHTML='<div class="card"><small>Ingresos</small><b class="pos" id="dashboardIncome">'+eur(I)+'</b></div><div class="card"><small>Gastos</small><b class="neg" id="dashboardExpenses">'+eur(G)+'</b></div>';
  $('#dashboardBalance').innerHTML='<div class="dashboard-pair"><div><small>Balance mensual</small><strong id="dashboardNet" class="'+(balance<0?'neg':'pos')+'">'+signed(balance)+'</strong></div><div><small>Tasa de ahorro</small><strong id="dashboardRate">'+(I?Math.round(balance/I*100)+' %':'—')+'</strong></div></div>';
  const planned=B.reduce((s,b)=>s+b.amount,0),categories=new Set(B.map(b=>b.category)),spent=per.filter(r=>r.kind==='gasto'&&categories.has(r.category)).reduce((s,r)=>s+r.t,0),available=planned-spent;
- $('#dashboardBudget').innerHTML='<div class="movement-heading"><h2>Presupuesto</h2><button class="dashboard-link" onclick="dashboardBudgetOpen()">Ver ›</button></div>'+(planned?'<small>Disponible en categorías presupuestadas</small><strong class="dashboard-value '+(available<0?'neg':'pos')+'">'+eur(available)+'</strong><div class="bar"><i style="width:'+Math.min(100,Math.max(0,spent/planned*100))+'%;background:'+(available<0?'var(--out)':'var(--accent)')+'"></i></div><div class="dashboard-pair"><small>Presupuestado '+eur(planned)+'</small><small>Gastado '+eur(spent)+'</small></div>':'<p class="mu">Todavía no tienes presupuestos.</p><button class="b" onclick="dashboardBudgetOpen()">Crear presupuesto</button>');
+ $('#dashboardBudget').innerHTML='<div class="movement-heading"><h2>Presupuesto</h2><button class="dashboard-link" data-action="dashboard-budget">Ver ›</button></div>'+(planned?'<small>Disponible en categorías presupuestadas</small><strong class="dashboard-value '+(available<0?'neg':'pos')+'">'+eur(available)+'</strong><div class="bar"><i style="width:'+Math.min(100,Math.max(0,spent/planned*100))+'%;background:'+(available<0?'var(--out)':'var(--accent)')+'"></i></div><div class="dashboard-pair"><small>Presupuestado '+eur(planned)+'</small><small>Gastado '+eur(spent)+'</small></div>':'<p class="mu">Todavía no tienes presupuestos.</p><button class="b" data-action="dashboard-budget">Crear presupuesto</button>');
  if(B.length===1){const heading=$('#dashboardBudget h2');heading.textContent='Presupuesto';const label=$('#dashboardBudget > small');if(label){label.textContent=B[0].category;label.classList.add('dashboard-single-category');}}else if(B.length)$('#dashboardBudget').insertAdjacentHTML('beforeend',B.map(b=>{
   const used=per.filter(r=>r.kind==='gasto'&&r.category===b.category).reduce((sum,r)=>sum+r.t,0),left=b.amount-used;
   const percent=b.amount>0?Math.min(100,Math.max(0,used/b.amount*100)):used>0?100:0;
   return '<div class="dashboard-budget-category"><div class="dashboard-pair"><strong>'+esc(b.category)+'</strong><strong class="'+(left<0?'neg':'pos')+'">'+eur(left)+'</strong></div><div class="bar"><i style="width:'+percent+'%;background:'+(left<0?'var(--out)':'var(--accent)')+'"></i></div><div class="dashboard-pair"><small>Presupuestado '+eur(b.amount)+'</small><small>Gastado '+eur(used)+'</small></div></div>';
  }).join(''));
- $('#dashboardRecent').innerHTML=rows.length?'<div class="card movement-group">'+rows.slice(0,5).map(x=>`<button class="movement-item" onclick="dashboardMovements()"><span class="movement-icon ${movementColor(x)}" aria-hidden="true">${x.kind==='ahorro'?'↔':x.kind==='ingreso'?'↓':'↑'}</span><span class="movement-copy"><strong>${esc(x.concept||x.category||movementLabel(x))}</strong><small>${esc(x.category||movementLabel(x))} · ${esc(x.date)}</small></span><strong class="movement-amount ${movementColor(x)}">${movementAmount(x)}</strong></button>`).join('')+'</div>':'<div class="card movement-empty"><p class="mu">Sin movimientos este mes.</p></div>';
+ $('#dashboardRecent').innerHTML=rows.length?'<div class="card movement-group">'+rows.slice(0,5).map(x=>`<button class="movement-item" data-action="dashboard-movements"><span class="movement-icon ${movementColor(x)}" aria-hidden="true">${x.kind==='ahorro'?'↔':x.kind==='ingreso'?'↓':'↑'}</span><span class="movement-copy"><strong>${esc(x.concept||x.category||movementLabel(x))}</strong><small>${esc(x.category||movementLabel(x))} · ${esc(x.date)}</small></span><strong class="movement-amount ${movementColor(x)}">${movementAmount(x)}</strong></button>`).join('')+'</div>':'<div class="card movement-empty"><p class="mu">Sin movimientos este mes.</p></div>';
  const ys=[...new Set([LD().slice(0,4),...S.map(r=>String(r.y))])].sort().reverse(),c=$('#yy').value;$('#yy').innerHTML=ys.map(y=>'<option>'+esc(y)+'</option>').join('');$('#yy').value=ys.includes(c)?c:y;if($('#dashboardAnalytics').open)draw();
 }
 function draw(){
@@ -492,9 +492,9 @@ function renderMovements(){
  const rows=movementRows.filter(x=>(!account||(x.account||'').toLowerCase()===account.toLowerCase()||(x.dest||'').toLowerCase()===account.toLowerCase())&&(!kind||x.kind===kind)&&(!tag||(x.tags||'').split(',').includes(tag))&&(!q||[x.concept,x.category,x.account,x.dest,x.tags].some(v=>String(v||'').toLocaleLowerCase().includes(q))));
  $('#tot').textContent=rows.length+' movimientos';
  const groups=new Map();for(const x of rows){if(!groups.has(x.date))groups.set(x.date,[]);groups.get(x.date).push(x);}
- $('#tb').innerHTML=[...groups].map(([date,items])=>'<h3 class="movement-date">'+esc(new Date(date+'T12:00:00').toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric'}))+'</h3><div class="card movement-group">'+items.map(x=>`<button class="movement-item" onclick="showMovement(${Number(x.id)})"><span class="movement-icon ${movementColor(x)}" aria-hidden="true">${x.kind==='ahorro'?'↔':x.kind==='ingreso'?'↓':'↑'}</span><span class="movement-copy"><strong>${esc(x.concept||x.category||movementLabel(x))}</strong><small>${esc(x.category||movementLabel(x))} · ${esc(movementAccount(x))}</small>${x.tags?'<small>'+esc(x.tags)+'</small>':''}</span><strong class="movement-amount ${movementColor(x)}">${movementAmount(x)}</strong></button>`).join('')+'</div>').join('')||'<div class="card movement-empty"><strong>'+ (movementRows.length?'Sin resultados':'Sin movimientos este mes')+'</strong><p class="mu">'+(movementRows.length?'Prueba otros filtros.':'Registra un ingreso, gasto o transferencia.')+'</p></div>';
+ $('#tb').innerHTML=[...groups].map(([date,items])=>'<h3 class="movement-date">'+esc(new Date(date+'T12:00:00').toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric'}))+'</h3><div class="card movement-group">'+items.map(x=>`<button class="movement-item" data-action="showMovement" data-id="${Number(x.id)}"><span class="movement-icon ${movementColor(x)}" aria-hidden="true">${x.kind==='ahorro'?'↔':x.kind==='ingreso'?'↓':'↑'}</span><span class="movement-copy"><strong>${esc(x.concept||x.category||movementLabel(x))}</strong><small>${esc(x.category||movementLabel(x))} · ${esc(movementAccount(x))}</small>${x.tags?'<small>'+esc(x.tags)+'</small>':''}</span><strong class="movement-amount ${movementColor(x)}">${movementAmount(x)}</strong></button>`).join('')+'</div>').join('')||'<div class="card movement-empty"><strong>'+ (movementRows.length?'Sin resultados':'Sin movimientos este mes')+'</strong><p class="mu">'+(movementRows.length?'Prueba otros filtros.':'Registra un ingreso, gasto o transferencia.')+'</p></div>';
 }
-function showMovement(id){const x=movementRows.find(r=>r.id===id);if(!x)return;if(x.allocation){$('#movementDetailBody').innerHTML='<div class="card"><h2>'+movementAmount(x)+'</h2><p>'+esc(x.concept)+'</p><p>'+esc(x.date)+' · '+esc(movementLabel(x))+'</p><p>'+esc(x.account)+'</p><p class="mu">Para corregir esta asignación, registra una aportación o retirada compensatoria.</p></div>';$('#movementDetail').showModal();return;}$('#movementDetailBody').innerHTML=`<div class="card"><h2 class="${movementColor(x)}">${movementAmount(x)}</h2><p><strong>${esc(x.concept||x.category||movementLabel(x))}</strong></p><p>${esc(x.date)} · ${esc(movementLabel(x))}</p><p>${esc(x.category||'Sin categoría')}</p><p>${esc(movementAccount(x))}</p><p>${esc(x.tags||'')}</p>${x.rec_id!=null?'<p class="mu">Movimiento recurrente: los cambios afectan solo a esta ocurrencia.</p>':''}<button class="b" onclick="editMovement(${Number(x.id)})">Editar movimiento</button> <button class="b" style="background:var(--out)" onclick="deleteMovement(${Number(x.id)})">Eliminar movimiento</button></div>`;$('#movementDetail').showModal();}
+function showMovement(id){const x=movementRows.find(r=>r.id===id);if(!x)return;if(x.allocation){$('#movementDetailBody').innerHTML='<div class="card"><h2>'+movementAmount(x)+'</h2><p>'+esc(x.concept)+'</p><p>'+esc(x.date)+' · '+esc(movementLabel(x))+'</p><p>'+esc(x.account)+'</p><p class="mu">Para corregir esta asignación, registra una aportación o retirada compensatoria.</p></div>';$('#movementDetail').showModal();return;}$('#movementDetailBody').innerHTML=`<div class="card"><h2 class="${movementColor(x)}">${movementAmount(x)}</h2><p><strong>${esc(x.concept||x.category||movementLabel(x))}</strong></p><p>${esc(x.date)} · ${esc(movementLabel(x))}</p><p>${esc(x.category||'Sin categoría')}</p><p>${esc(movementAccount(x))}</p><p>${esc(x.tags||'')}</p>${x.rec_id!=null?'<p class="mu">Movimiento recurrente: los cambios afectan solo a esta ocurrencia.</p>':''}<button class="b" data-action="editMovement" data-id="${Number(x.id)}">Editar movimiento</button> <button class="b" style="background:var(--out)" data-action="deleteMovement" data-id="${Number(x.id)}">Eliminar movimiento</button></div>`;$('#movementDetail').showModal();}
 let pendingDelete=null;
 function deleteMovement(id){pendingDelete=id;$('#movementDeleteError').textContent='';$('#movementDelete').showModal();}
 async function confirmMovementDelete(){const id=pendingDelete;if(id===null)return;const button=$('#movementDeleteConfirm');button.disabled=true;try{const result=await api('tx/'+id,{method:'DELETE'});if(result.error)throw Error(result.error);$('#movementDelete').close();$('#movementDetail').close();pendingDelete=null;await list();}catch(e){$('#movementDeleteError').textContent=e.message;}finally{button.disabled=false;}}
@@ -513,7 +513,7 @@ function wipe(scope){askSettings(scope==='all'?'¿Borrar TODOS los movimientos, 
 
 async function ren(){const n=$('#nw').value.trim();if(!n)return;await api('rename',J('POST',{old:$('#cs').value,new:n}));$('#nw').value='';cats();}
 const Q=(p,b)=>api(p,J('POST',b)),D=(t,id)=>api(t+'/'+id,{method:'DELETE'});
-const X=(t,f)=>`<button onclick="${f}" title="Eliminar" style="border:0;background:none;color:var(--mu);cursor:pointer">✕</button>`;
+const X=(kind,id)=>`<button data-action="deleteSettingsItem" data-mode="${kind}" data-id="${Number(id)}" title="Eliminar" style="border:0;background:none;color:var(--mu);cursor:pointer">✕</button>`;
 async function accsel(){const [balances,worth]=await Promise.all([api('balance'),api('networth')]);const a=[...new Set([...balances.map(b=>b.account),...Object.keys(worth.accounts)])];$('#da').innerHTML=a.map(x=>`<option value="${esc(x)}">`).join('')}
 async function tagsel(){accsel();const t=await api('tags'),c=$('#tf').value;$('#tf').innerHTML='<option value="">Todas las etiquetas</option>'+t.map(x=>`<option>${esc(x)}</option>`).join('');$('#tf').value=c;}
 let CATS=[];
@@ -525,7 +525,7 @@ async function budget(){
  const sp=new Map();summary.filter(r=>r.y==y&&r.m==mo&&r.kind==='gasto').forEach(r=>sp.set(r.category,(sp.get(r.category)||0)+r.t));
  budgetRows=B;const planned=B.reduce((s,b)=>s+b.amount,0),spent=B.reduce((s,b)=>s+(sp.get(b.category)||0),0),available=planned-spent;
  $('#budgetSummary').innerHTML='<small>Disponible</small><strong id="budgetAvailable">'+eur(available)+'</strong><div class="dashboard-pair"><span>Presupuestado '+eur(planned)+'</span><span>Gastado '+eur(spent)+'</span></div>';
- $('#bl').innerHTML=B.map((b,i)=>{const used=sp.get(b.category)||0,left=b.amount-used;return `<div class="card dashboard-block budget-card"><div class="movement-heading"><div><strong>${esc(b.category)}</strong><small>${b.override?(b.recurring?'Excepción mensual':'Solo este mes'):'Recurrente'}</small></div><strong class="${left<0?'neg':'pos'}">${eur(left)}</strong></div><div class="bar"><i style="width:${b.amount?Math.min(100,Math.max(0,used/b.amount*100)):used>0?100:0}%;background:${left<0?'var(--out)':'var(--accent)'}"></i></div><div class="dashboard-pair"><small>Gastado ${eur(used)}</small><small>Presupuesto ${eur(b.amount)}</small></div><details class="entry-disclosure"><summary>Opciones</summary><div class="budget-actions"><button class="b" onclick="openBudget(${i},'once')">Modificar solo este mes</button>${b.recurring?`<button class="b" onclick="openBudget(${i},'monthly')">Modificar desde este mes</button><button class="b" onclick="budgetAction(${i},'end')">Finalizar desde este mes</button>` : ''}${b.override?`<button class="b" onclick="budgetAction(${i},'reset')">Eliminar excepción mensual</button>`:`<button class="b" onclick="budgetAction(${i},'skip')">Omitir este mes</button>`}</div></details></div>`;}).join('')||'<div class="card movement-empty"><strong>Sin presupuestos este mes</strong><p class="mu">Crea un presupuesto puntual o recurrente.</p></div>';
+ $('#bl').innerHTML=B.map((b,i)=>{const used=sp.get(b.category)||0,left=b.amount-used;return `<div class="card dashboard-block budget-card"><div class="movement-heading"><div><strong>${esc(b.category)}</strong><small>${b.override?(b.recurring?'Excepción mensual':'Solo este mes'):'Recurrente'}</small></div><strong class="${left<0?'neg':'pos'}">${eur(left)}</strong></div><div class="bar"><i style="width:${b.amount?Math.min(100,Math.max(0,used/b.amount*100)):used>0?100:0}%;background:${left<0?'var(--out)':'var(--accent)'}"></i></div><div class="dashboard-pair"><small>Gastado ${eur(used)}</small><small>Presupuesto ${eur(b.amount)}</small></div><details class="entry-disclosure"><summary>Opciones</summary><div class="budget-actions"><button class="b" data-action="openBudget" data-id="${i}" data-mode="once">Modificar solo este mes</button>${b.recurring?`<button class="b" data-action="openBudget" data-id="${i}" data-mode="monthly">Modificar desde este mes</button><button class="b" data-action="budgetAction" data-id="${i}" data-mode="end">Finalizar desde este mes</button>` : ''}${b.override?`<button class="b" data-action="budgetAction" data-id="${i}" data-mode="reset">Eliminar excepción mensual</button>`:`<button class="b" data-action="budgetAction" data-id="${i}" data-mode="skip">Omitir este mes</button>`}</div></details></div>`;}).join('')||'<div class="card movement-empty"><strong>Sin presupuestos este mes</strong><p class="mu">Crea un presupuesto puntual o recurrente.</p></div>';
  const unplanned=[...sp].filter(([category])=>!B.some(b=>b.category===category));if(unplanned.length)$('#bl').insertAdjacentHTML('beforeend','<div class="card dashboard-block"><h2>Gastos sin presupuesto</h2>'+unplanned.map(([category,amount])=>'<div class="dashboard-pair"><span>'+esc(category)+'</span><strong>'+eur(amount)+'</strong></div>').join('')+'</div>');
 }
 async function openBudget(index,mode='once'){
@@ -540,8 +540,8 @@ async function patri(){const request=++wealthRequest;const [N,R,V,pending]=await
  $('#pk').innerHTML='<small>Patrimonio total</small><strong class="dashboard-value">'+eur(total)+'</strong><small>'+esc(N.dates.at(-1))+'</small>';
  const share=cash>=0&&investment>=0&&total>0?investment/total*100:0;
  $('#wealthAllocation').innerHTML='<div class="wealth-allocation-bar"><i style="width:'+share+'%"></i></div><div class="dashboard-pair"><span>En cuentas <strong>'+eur(cash)+'</strong></span><span>Invertido <strong>'+eur(investment)+'</strong></span></div>';
- $('#pa').innerHTML=ACS.map((a,i)=>'<div class="card dashboard-block"><div class="movement-heading"><div><strong>'+esc(a)+'</strong><small>'+ (N.types[a]==='investment'?'Inversión':'Cuenta bancaria')+'</small></div><strong>'+eur(val(a))+'</strong></div>'+ (N.valuation_changes[a]!==undefined?'<p class="mu">Variación de mercado entre valoraciones: '+eur(N.valuation_changes[a])+'</p>':'')+'<div class="row"><button class="b" onclick="openWealthValue('+i+')">'+(N.types[a]==='investment'?'Actualizar valoración':'Actualizar saldo')+'</button><button class="b" onclick="openWealthAccount('+i+')">Configurar</button></div><label><input type="checkbox" '+(N.locked.includes(a)?'checked':'')+' onchange="lockAcct('+i+',this.checked)"> No disponible</label></div>').join('')||'<p class="mu">Todavía no tienes cuentas.</p>';
- if(pending.tx.length||pending.rec.length)$('#pa').insertAdjacentHTML('beforeend','<p role="alert">'+pending.tx.length+' movimientos y '+pending.rec.length+' recurrentes pendientes de asignar.</p><button class="b" onclick="showAssignments()">Asignar cuentas pendientes</button><div id="assignmentPanel"></div>');
+ $('#pa').innerHTML=ACS.map((a,i)=>'<div class="card dashboard-block"><div class="movement-heading"><div><strong>'+esc(a)+'</strong><small>'+ (N.types[a]==='investment'?'Inversión':'Cuenta bancaria')+'</small></div><strong>'+eur(val(a))+'</strong></div>'+ (N.valuation_changes[a]!==undefined?'<p class="mu">Variación de mercado entre valoraciones: '+eur(N.valuation_changes[a])+'</p>':'')+'<div class="row"><button class="b" data-action="openWealthValue" data-id="'+i+'">'+(N.types[a]==='investment'?'Actualizar valoración':'Actualizar saldo')+'</button><button class="b" data-action="openWealthAccount" data-id="'+i+'">Configurar</button></div><label><input type="checkbox" '+(N.locked.includes(a)?'checked':'')+' data-change-action="lockAcct" data-id="'+i+'"> No disponible</label></div>').join('')||'<p class="mu">Todavía no tienes cuentas.</p>';
+ if(pending.tx.length||pending.rec.length)$('#pa').insertAdjacentHTML('beforeend','<p role="alert">'+pending.tx.length+' movimientos y '+pending.rec.length+' recurrentes pendientes de asignar.</p><button class="b" data-action="showAssignments">Asignar cuentas pendientes</button><div id="assignmentPanel"></div>');
  $('#pl').innerHTML=[...R.map(x=>({...x,table:'balance'})),...V.map(x=>({...x,table:'valuation'}))].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>'<div class="card dashboard-block"><small>'+esc(x.date)+' · '+(x.table==='valuation'?'Valoración':'Saldo')+'</small><div class="dashboard-pair"><span>'+esc(x.account)+'</span><strong>'+eur(x.amount)+'</strong></div></div>').join('')||'<p class="mu">Sin registros.</p>';wealthRange(wealthMonths);}
 function openWealthAccount(i){const a=ACS[i];$('#wealthFormTitle').textContent=a?'Configurar cuenta':'Nueva cuenta';$('#ba').value=a||'';$('#ba').readOnly=!!a;$('#wealthType').value=a?wealthData.types[a]:'cash';$('#wealthAccountError').textContent='';$('#wealthForm').showModal();}
 async function saveWealthAccount(){const r=await Q('account_type',{name:$('#ba').value.trim(),kind:$('#wealthType').value});if(r.error){$('#wealthAccountError').textContent=r.error;return;}$('#wealthForm').close();patri();}
@@ -551,8 +551,8 @@ async function showAssignments(){
  panel.innerHTML=['tx','rec'].map(table=>{
  const rows=data[table];
  return '<div class="card"><b>'+(table==='tx'?'Movimientos':'Recurrentes')+'</b>'+
- (rows.length?rows.map(r=>`<label style="display:block"><input type="checkbox" data-assign="${table}" value="${r.id}"> ${esc(r.date||r.start||'')} · ${esc(r.kind)} · ${esc(r.concept||r.category||'')} · ${eur(r.amount)} · ${esc(r.account||'Sin cuenta')}${r.dest?' → '+esc(r.dest):''}</label>`).join('')+
- `<div class="row"><input id="assign-${table}-account" list="da" placeholder="Cuenta" aria-label="Cuenta"><input id="assign-${table}-dest" list="da" placeholder="Destino (transferencias)" aria-label="Cuenta destino"><button onclick="assignSelected('${table}')">Asignar seleccionados</button></div><p id="assign-${table}-error" role="alert"></p>`:'<p>Sin registros pendientes.</p>')+'</div>';
+ (rows.length?rows.map(r=>`<label style="display:block"><input type="checkbox" data-assign="${table}" value="${Number(r.id)}"> ${esc(r.date||r.start||'')} · ${esc(r.kind)} · ${esc(r.concept||r.category||'')} · ${eur(r.amount)} · ${esc(r.account||'Sin cuenta')}${r.dest?' → '+esc(r.dest):''}</label>`).join('')+
+ `<div class="row"><input id="assign-${table}-account" list="da" placeholder="Cuenta" aria-label="Cuenta"><input id="assign-${table}-dest" list="da" placeholder="Destino (transferencias)" aria-label="Cuenta destino"><button data-action="assignSelected" data-mode="${esc(table)}">Asignar seleccionados</button></div><p id="assign-${table}-error" role="alert"></p>`:'<p>Sin registros pendientes.</p>')+'</div>';
  }).join('');
  await accsel();
 }
@@ -569,7 +569,7 @@ async function addBal(){const b={date:$('#bd').value,account:wealthSelected,amou
 let goalRows=[],goalAccounts=[],goalSelected=null,goalRequest=0;
 async function goals(){const token=++goalRequest;const [G,N]=await Promise.all([api('goal'),api('networth')]);if(token!==goalRequest)return;goalRows=G;goalAccounts=Object.keys(N.accounts);const total=G.reduce((s,g)=>s+g.target,0),saved=G.reduce((s,g)=>s+Math.min(g.saved,g.target),0),done=G.filter(g=>g.saved>=g.target).length;
  $('#goalSummary').innerHTML='<small>Progreso de objetivos</small><strong class="dashboard-value">'+eur(saved)+'</strong><small>de '+eur(total)+' · '+done+' de '+G.length+' alcanzados</small>';
- $('#gl').innerHTML=G.map(g=>{const p=Math.max(0,Math.min(100,g.saved/g.target*100));return '<div class="card dashboard-block"><div class="movement-heading"><strong>'+esc(g.name)+'</strong><small>'+(g.saved>=g.target?'Conseguido':Math.round(p)+' %')+'</small></div><strong>'+eur(g.saved)+'</strong><small> de '+eur(g.target)+'</small><div class="bar" style="margin:12px 0"><i style="width:'+p+'%;background:#c6a15a"></i></div><p class="mu">Faltan '+eur(Math.max(0,g.target-g.saved))+(g.deadline?' · '+esc(g.deadline):'')+'</p><p class="mu">'+(g.account?'Cuenta preferida: '+esc(g.account):'Varias cuentas')+'</p><div class="row">'+('<button class="b" onclick="openGoalAdjust('+g.id+')">Aportar / retirar</button>')+'<button class="b" onclick="openGoal('+g.id+')">Editar</button><button class="b" onclick="confirmGoalDelete('+g.id+')">Eliminar</button></div></div>'}).join('')||'<p class="mu">Todavía no tienes objetivos.</p>';}
+ $('#gl').innerHTML=G.map(g=>{const p=Math.max(0,Math.min(100,g.saved/g.target*100));return '<div class="card dashboard-block"><div class="movement-heading"><strong>'+esc(g.name)+'</strong><small>'+(g.saved>=g.target?'Conseguido':Math.round(p)+' %')+'</small></div><strong>'+eur(g.saved)+'</strong><small> de '+eur(g.target)+'</small><div class="bar" style="margin:12px 0"><i style="width:'+p+'%;background:#c6a15a"></i></div><p class="mu">Faltan '+eur(Math.max(0,g.target-g.saved))+(g.deadline?' · '+esc(g.deadline):'')+'</p><p class="mu">'+(g.account?'Cuenta preferida: '+esc(g.account):'Varias cuentas')+'</p><div class="row">'+('<button class="b" data-action="openGoalAdjust" data-id="'+Number(g.id)+'">Aportar / retirar</button>')+'<button class="b" data-action="openGoal" data-id="'+Number(g.id)+'">Editar</button><button class="b" data-action="confirmGoalDelete" data-id="'+Number(g.id)+'">Eliminar</button></div></div>'}).join('')||'<p class="mu">Todavía no tienes objetivos.</p>';}
 function openGoal(id){const g=goalRows.find(x=>x.id===id);goalSelected=g?.id??null;$('#goalTitle').textContent=g?'Editar objetivo':'Nuevo objetivo';$('#gn').value=g?.name||'';$('#gt').value=g?.target||'';$('#gd').value=g?.deadline||'';const select=$('#goalAccount');select.replaceChildren(new Option('Asignación manual',''));for(const a of goalAccounts){select.add(new Option(a,a.toLowerCase()));}if(g?.account&&!Array.from(select.options).some(o=>o.value===g.account))select.add(new Option(g.account,g.account));select.value=g?.account||'';select.disabled=false;$('#goalError').textContent='';$('#goalForm').showModal();}
 async function addGoal(){const r=await Q('goal',{id:goalSelected,name:$('#gn').value.trim(),target:Number($('#gt').value.replace(',','.')),deadline:$('#gd').value,account:$('#goalAccount').value});if(r.error){$('#goalError').textContent=r.error;return;}$('#goalForm').close();goals();}
 async function openGoalAdjust(id){tab('m');openMovement();$('#fk').value='goal_in';await movementAccounts();$('#movementGoal').value=String(id);goalLimit();$('#fd').value=LD();$('#fx').value=goalRows.find(g=>g.id===id)?.account||'';}
@@ -583,16 +583,140 @@ let settingsAction=null;
 function deleteSettingsItem(type,id){askSettings(type==='rec'?'¿Eliminar el movimiento recurrente y sus ocurrencias desde este mes?':'¿Eliminar esta regla automática?',async()=>{const r=await D(type,id);if(r.error)throw Error(r.error);await (type==='rec'?recs():rules());});}
 function askSettings(text,action){settingsAction=action;$('#settingsConfirmText').textContent=text;$('#settingsConfirmError').textContent='';$('#settingsConfirm').showModal();}
 async function confirmSettingsAction(){const button=$('#settingsConfirmButton');button.disabled=true;try{await settingsAction();$('#settingsConfirm').close();}catch(e){$('#settingsConfirmError').textContent=e.message;}finally{button.disabled=false;}}
-async function rules(){const R=await api('rule');$('#rr').innerHTML=R.map(r=>`<div class="row" style="margin:4px 0">«${esc(r.pattern)}» → <b>${esc(r.category||'—')}</b> <small>${esc(r.tags||'')}</small>${X('',`deleteSettingsItem('rule',${r.id})`)}</div>`).join('');}
+async function rules(){const R=await api('rule');$('#rr').innerHTML=R.map(r=>`<div class="row" style="margin:4px 0">«${esc(r.pattern)}» → <b>${esc(r.category||'—')}</b> <small>${esc(r.tags||'')}</small>${X('rule',r.id)}</div>`).join('');}
 async function addRule(){const b={pattern:$('#rp').value.trim(),category:$('#rc').value.trim(),tags:$('#rt').value.replace(/\s*,\s*/g,',').trim()};if(!b.pattern||(!b.category&&!b.tags))return;await Q('rule',b);$('#rp').value=$('#rc').value=$('#rt').value='';rules();}
 async function applyRules(){const r=await Q('apply_rules',{});$('#settingsStatus-rules').textContent=`Reglas aplicadas a ${r.n} movimientos.`;}
 function recurringAccounts(){const kind=$('#rk').value;$('#ry').hidden=kind!=='ahorro';$('#ry').required=kind==='ahorro';$('#rx').required=true;$('#rx').placeholder=kind==='ingreso'?'Cuenta destino':'Cuenta origen';}
 async function recs(){recurringAccounts();accsel();const R=await api('rec');
  if(!$('#rs').value){const n=new Date();n.setMonth(n.getMonth()+1,1);$('#rs').value=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')}
  const t=k=>R.filter(r=>r.kind==k).reduce((s,r)=>s+r.amount,0);
- $('#rl').innerHTML=R.map(r=>`<div class="row" style="margin:4px 0"><b>${esc(r.concept)}</b> ${eur(r.amount)} <small>${r.kind} · ${esc(r.category)} · día ${r.day} · ${esc(r.account||'sin cuenta')}${r.dest?' → '+esc(r.dest):''} · desde ${r.start}</small>${X('',`deleteSettingsItem('rec',${r.id})`)}</div>`).join('')
+ $('#rl').innerHTML=R.map(r=>`<div class="row" style="margin:4px 0"><b>${esc(r.concept)}</b> ${eur(r.amount)} <small>${esc(r.kind)} · ${esc(r.category)} · día ${esc(r.day)} · ${esc(r.account||'sin cuenta')}${r.dest?' → '+esc(r.dest):''} · desde ${esc(r.start)}</small>${X('rec',r.id)}</div>`).join('')
   +(R.length?`<p class="mu">Al mes: ingresos ${eur(t('ingreso'))} · gastos ${eur(t('gasto'))} · ahorro ${eur(t('ahorro'))}</p>`:'');}
 async function addRec(){const b={kind:$('#rk').value,category:$('#rg').value.trim()||'Sin categoría',concept:$('#rn').value.trim(),amount:parseFloat($('#ra').value.replace(',','.')),day:parseInt($('#rd').value)||1,account:$('#rx').value.trim(),dest:$('#rk').value==='ahorro'?$('#ry').value.trim():'',start:$('#rs').value};
  const error=accountError(b);if(error){$('#recerror').textContent=error;return;}if(!b.concept||!(b.amount>0))return;const result=await Q('rec',b);if(result?.error){$('#recerror').textContent=result.error;return;}$('#recerror').textContent='';$('#rn').value=$('#ra').value=$('#ry').value='';$('#rk').closest('details').open=false;recs();}
 initializeFinancialUi().catch(error=>{document.body.replaceChildren();const message=document.createElement('p');message.textContent=error.message;document.body.append(message);});
-</script><script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Service worker registration failed', error)); }</script></body></html>
+</script><script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Service worker registration failed', error)); }
+// Dispatch only explicitly supported dynamic actions; never evaluate markup as code.
+document.addEventListener('click', event => {
+ const button=event.target.closest('button[data-action]');
+ if(!button || button.disabled)return;
+ const {action,mode}=button.dataset;
+ const id=Number(button.dataset.id);
+ switch(action){
+ case 'wealth':tab('p');break;
+ case 'dashboard-budget':dashboardBudgetOpen();break;
+ case 'dashboard-movements':dashboardMovements();break;
+ case 'showAssignments':showAssignments();break;
+ case 'assignSelected':if(['tx','rec'].includes(mode))assignSelected(mode);break;
+ default:
+  if(!Number.isSafeInteger(id)||id<0)return;
+  switch(action){
+  case 'showMovement':showMovement(id);break;
+  case 'editMovement':editMovement(id);break;
+  case 'deleteMovement':deleteMovement(id);break;
+  case 'openBudget':if(['once','monthly'].includes(mode))openBudget(id,mode);break;
+  case 'budgetAction':if(['end','reset','skip'].includes(mode))budgetAction(id,mode);break;
+  case 'openWealthValue':openWealthValue(id);break;
+  case 'openWealthAccount':openWealthAccount(id);break;
+  case 'openGoalAdjust':openGoalAdjust(id);break;
+  case 'openGoal':openGoal(id);break;
+  case 'confirmGoalDelete':confirmGoalDelete(id);break;
+  case 'deleteSettingsItem':if(['rule','rec'].includes(mode))deleteSettingsItem(mode,id);break;
+  }
+ }
+});
+document.addEventListener('change', event => {
+ const input=event.target;
+ if(!input.matches('input[type="checkbox"][data-change-action="lockAcct"]'))return;
+ const id=Number(input.dataset.id);
+ if(Number.isSafeInteger(id)&&id>=0)lockAcct(id,input.checked);
+});
+
+// Bind static controls without inline JavaScript.
+document.querySelector('[data-handler-click="1"]').addEventListener('click', function(event){tab('d')});
+document.querySelector('[data-handler-click="2"]').addEventListener('click', function(event){tab('m')});
+document.querySelector('[data-handler-click="3"]').addEventListener('click', function(event){tab('b')});
+document.querySelector('[data-handler-click="4"]').addEventListener('click', function(event){tab('p')});
+document.querySelector('[data-handler-click="5"]').addEventListener('click', function(event){tab('i')});
+document.querySelector('[data-handler-change="6"]').addEventListener('change', function(event){switchCloudSpace()});
+document.querySelector('[data-handler-click="7"]').addEventListener('click', function(event){openCloudManagement()});
+document.querySelector('[data-handler-click="8"]').addEventListener('click', function(event){this.closest('dialog').close()});
+document.querySelector('[data-handler-submit="9"]').addEventListener('submit', function(event){createCloudSpace(event)});
+document.querySelector('[data-handler-submit="10"]').addEventListener('submit', function(event){inviteCloudMember(event)});
+document.querySelector('[data-handler-click="11"]').addEventListener('click', function(event){cloudMembershipAction('leave',{},'¿Abandonar este espacio?')});
+document.querySelector('[data-handler-click="12"]').addEventListener('click', function(event){$('#cloudMemberConfirm').hidden=true});
+document.querySelector('[data-handler-click="13"]').addEventListener('click', function(event){logoutCloud()});
+document.querySelector('[data-handler-click="14"]').addEventListener('click', function(event){dashboardNewMovement()});
+document.querySelector('[data-handler-click="15"]').addEventListener('click', function(event){shiftDashboardMonth(-1)});
+document.querySelector('[data-handler-change="16"]').addEventListener('change', function(event){dash()});
+document.querySelector('[data-handler-click="17"]').addEventListener('click', function(event){shiftDashboardMonth(1)});
+document.querySelector('[data-handler-click="18"]').addEventListener('click', function(event){dashboardMovements()});
+document.querySelector('[data-handler-click="19"]').addEventListener('click', function(event){dashboardNewMovement()});
+document.querySelector('[data-handler-toggle="20"]').addEventListener('toggle', function(event){if(this.open)draw()});
+document.querySelector('[data-handler-change="21"]').addEventListener('change', function(event){draw()});
+document.querySelector('[data-handler-change="22"]').addEventListener('change', function(event){draw()});
+document.querySelector('[data-handler-click="23"]').addEventListener('click', function(event){openMovement()});
+document.querySelector('[data-handler-click="24"]').addEventListener('click', function(event){closeMovement()});
+document.querySelector('[data-handler-change="25"]').addEventListener('change', function(event){movementAccounts()});
+document.querySelector('[data-handler-change="26"]').addEventListener('change', function(event){goalLimit()});
+document.querySelector('[data-handler-keydown="27"]').addEventListener('keydown', function(event){if(event.key=='Enter')add()});
+document.querySelector('[data-handler-click="28"]').addEventListener('click', function(event){add()});
+document.querySelector('[data-handler-click="29"]').addEventListener('click', function(event){shiftMovementMonth(-1)});
+document.querySelector('[data-handler-change="30"]').addEventListener('change', function(event){list()});
+document.querySelector('[data-handler-click="31"]').addEventListener('click', function(event){shiftMovementMonth(1)});
+document.querySelector('[data-handler-input="32"]').addEventListener('input', function(event){renderMovements()});
+document.querySelector('[data-handler-change="33"]').addEventListener('change', function(event){renderMovements()});
+document.querySelector('[data-handler-change="34"]').addEventListener('change', function(event){renderMovements()});
+document.querySelector('[data-handler-change="35"]').addEventListener('change', function(event){renderMovements()});
+document.querySelector('[data-handler-click="36"]').addEventListener('click', function(event){this.closest('dialog').close()});
+document.querySelector('[data-handler-click="37"]').addEventListener('click', function(event){this.closest('dialog').close()});
+document.querySelector('[data-handler-click="38"]').addEventListener('click', function(event){confirmMovementDelete()});
+document.querySelector('[data-handler-click="39"]').addEventListener('click', function(event){openBudget()});
+document.querySelector('[data-handler-click="40"]').addEventListener('click', function(event){shiftBudgetMonth(-1)});
+document.querySelector('[data-handler-change="41"]').addEventListener('change', function(event){budget()});
+document.querySelector('[data-handler-click="42"]').addEventListener('click', function(event){shiftBudgetMonth(1)});
+document.querySelector('[data-handler-click="43"]').addEventListener('click', function(event){openBudget()});
+document.querySelector('[data-handler-click="44"]').addEventListener('click', function(event){this.closest('dialog').close()});
+document.querySelector('[data-handler-submit="45"]').addEventListener('submit', function(event){event.preventDefault();saveBudgetForm()});
+document.querySelector('[data-handler-click="46"]').addEventListener('click', function(event){openWealthAccount()});
+document.querySelector('[data-handler-click="47"]').addEventListener('click', function(event){wealthRange(1)});
+document.querySelector('[data-handler-click="48"]').addEventListener('click', function(event){wealthRange(3)});
+document.querySelector('[data-handler-click="49"]').addEventListener('click', function(event){wealthRange(6)});
+document.querySelector('[data-handler-click="50"]').addEventListener('click', function(event){wealthRange(12)});
+document.querySelector('[data-handler-click="51"]').addEventListener('click', function(event){wealthRange(0)});
+document.querySelector('[data-handler-click="52"]').addEventListener('click', function(event){this.closest('dialog').close()});
+document.querySelector('[data-handler-click="53"]').addEventListener('click', function(event){saveWealthAccount()});
+document.querySelector('[data-handler-click="54"]').addEventListener('click', function(event){this.closest('dialog').close()});
+document.querySelector('[data-handler-click="55"]').addEventListener('click', function(event){addBal()});
+document.querySelector('[data-handler-click="56"]').addEventListener('click', function(event){openGoal()});
+document.querySelector('[data-handler-click="57"]').addEventListener('click', function(event){tab('i')});
+document.querySelector('[data-handler-click="58"]').addEventListener('click', function(event){openGoal()});
+document.querySelector('[data-handler-click="59"]').addEventListener('click', function(event){this.closest('dialog').close()});
+document.querySelector('[data-handler-click="60"]').addEventListener('click', function(event){addGoal()});
+document.querySelector('[data-handler-click="61"]').addEventListener('click', function(event){this.closest('dialog').close()});
+document.querySelector('[data-handler-click="62"]').addEventListener('click', function(event){goalAdd()});
+document.querySelector('[data-handler-click="63"]').addEventListener('click', function(event){this.closest('dialog').close()});
+document.querySelector('[data-handler-click="64"]').addEventListener('click', function(event){deleteGoal()});
+document.querySelector('[data-handler-click="65"]').addEventListener('click', function(event){tab('o')});
+document.querySelector('[data-handler-click="66"]').addEventListener('click', function(event){openSettings('rec')});
+document.querySelector('[data-handler-click="67"]').addEventListener('click', function(event){tab('p')});
+document.querySelector('[data-handler-click="68"]').addEventListener('click', function(event){openSettings('cats')});
+document.querySelector('[data-handler-click="69"]').addEventListener('click', function(event){openSettings('rules')});
+document.querySelector('[data-handler-click="70"]').addEventListener('click', function(event){openSettings('import')});
+document.querySelector('[data-handler-click="71"]').addEventListener('click', function(event){openSettings('data')});
+document.querySelector('[data-handler-click="72"]').addEventListener('click', function(event){settingsHome()});
+document.querySelector('[data-handler-click="73"]').addEventListener('click', function(event){upload()});
+document.querySelector('[data-handler-click="74"]').addEventListener('click', function(event){settingsHome()});
+document.querySelector('[data-handler-click="75"]').addEventListener('click', function(event){wipe('imports')});
+document.querySelector('[data-handler-click="76"]').addEventListener('click', function(event){wipe('all')});
+document.querySelector('[data-handler-click="77"]').addEventListener('click', function(event){settingsHome()});
+document.querySelector('[data-handler-change="78"]').addEventListener('change', function(event){recurringAccounts()});
+document.querySelector('[data-handler-click="79"]').addEventListener('click', function(event){addRec()});
+document.querySelector('[data-handler-click="80"]').addEventListener('click', function(event){settingsHome()});
+document.querySelector('[data-handler-click="81"]').addEventListener('click', function(event){addRule()});
+document.querySelector('[data-handler-click="82"]').addEventListener('click', function(event){applyRules()});
+document.querySelector('[data-handler-click="83"]').addEventListener('click', function(event){settingsHome()});
+document.querySelector('[data-handler-click="84"]').addEventListener('click', function(event){ren()});
+document.querySelector('[data-handler-click="85"]').addEventListener('click', function(event){this.closest('dialog').close()});
+document.querySelector('[data-handler-click="86"]').addEventListener('click', function(event){confirmSettingsAction()});
+</script></body></html>

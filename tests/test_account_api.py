@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import threading
 import unittest
@@ -90,3 +91,72 @@ class AccountApiTests(unittest.TestCase):
         self.assertEqual(self.request('rec', recurring)[0], 400)
         self.assertEqual(self.request('rec', dict(recurring, start='2024-01', day=0))[0], 400)
         self.assertEqual(self.request('networth')[1]['accounts'], {})
+
+    def test_nonpositive_transaction_and_recurring_amounts_are_rejected(self):
+        tx = dict(date='2025-01-01', kind='gasto', category='Test',
+                  concept='Synthetic', account='Checking')
+        rec = dict(kind='gasto', category='Test', concept='Synthetic',
+                   account='Checking', day=1, start='9999-01')
+        for path, body in [('tx', tx), ('rec', rec)]:
+            for amount in (0, -1):
+                with self.subTest(path=path, amount=amount):
+                    self.assertEqual(self.request(path, dict(body, amount=amount))[0], 400)
+        with app.db() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM tx").fetchone()[0], 0)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM rec").fetchone()[0], 0)
+        self.assertEqual(self.request('balance', dict(date='2025-01-01',
+                                                      account='Checking', amount=-1))[0], 200)
+
+    def test_rule_requires_nonempty_pattern_and_action(self):
+        body = dict(pattern='Synthetic', category='Test', tags='')
+        for change in (dict(pattern=''), dict(pattern='  '), dict(pattern=None),
+                       dict(category='', tags=' '), dict(tags=None), dict(category=42)):
+            with self.subTest(change=change):
+                self.assertEqual(self.request('rule', dict(body, **change))[0], 400)
+        self.assertEqual(self.request('rule', {})[0], 400)
+        self.assertEqual(self.request('rule')[1], [])
+        self.assertEqual(self.request('rule', body)[0], 200)
+        self.assertEqual(len(self.request('rule')[1]), 1)
+
+    def test_account_lock_requires_valid_name_and_state(self):
+        for body in ({}, dict(name='', locked=1), dict(name=1, locked=1),
+                     dict(name='Checking', locked='1'), dict(name='Checking', locked=2),
+                     dict(name='Checking', locked=True)):
+            with self.subTest(body=body):
+                self.assertEqual(self.request('acct', body)[0], 400)
+        with app.db() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM acct").fetchone()[0], 0)
+        for state in (1, 0):
+            self.assertEqual(self.request('acct', dict(name='Checking', locked=state))[0], 200)
+            with app.db() as c:
+                self.assertEqual(c.execute("SELECT locked FROM acct").fetchone()[0], state)
+
+    def test_rename_rejects_invalid_categories_without_writes(self):
+        with app.db() as c:
+            c.execute("INSERT INTO tx(date,kind,category,concept,amount) VALUES(?,?,?,?,?)",
+                      ('2025-01-01', 'gasto', 'Test', 'Synthetic', 5))
+        for body in ({}, dict(old='Test', new=''), dict(old='Test', new=' '),
+                     dict(old=None, new='New'), dict(old='Test', new=1)):
+            with self.subTest(body=body):
+                self.assertEqual(self.request('rename', body)[0], 400)
+        self.assertEqual(self.request('cats')[1], ['Test'])
+        self.assertEqual(self.request('rename', dict(old='Test', new='New'))[0], 200)
+        self.assertEqual(self.request('cats')[1], ['New'])
+
+    def test_concurrent_assignment_rejects_second_writer(self):
+        with app.db() as c:
+            c.execute("INSERT INTO tx(id,date,kind,amount) VALUES(?,?,?,?)",
+                      (1, '2025-01-01', 'gasto', 50))
+        barrier = threading.Barrier(2)
+
+        def assign(account):
+            barrier.wait(timeout=5)
+            return account, self.request('assign_accounts',
+                                         dict(table='tx', ids=[1], account=account, dest=''))[0]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(assign, ['Checking', 'Savings']))
+        self.assertCountEqual([status for _, status in results], [200, 400])
+        winner, = [account for account, status in results if status == 200]
+        with app.db() as c:
+            self.assertEqual(c.execute("SELECT account FROM tx WHERE id=1").fetchone()[0], winner)
