@@ -314,7 +314,7 @@ class MobileE2E(unittest.TestCase):
         thread.start()
         self.addCleanup(thread.join)
         self.addCleanup(restarted.shutdown)
-        page.get_by_role("button", name="Reintentar").click()
+        page.get_by_role("link", name="Reintentar").click()
         expect(page.locator("main")).to_be_visible()
 
 
