@@ -194,3 +194,74 @@ class SpaceUI(unittest.TestCase):
                 self.assertIn(("/api/spaces/remove-member", {"space_id": 2, "member_id": 8}), calls)
             finally:
                 browser.close()
+
+    def test_member_leaves_and_loses_access(self):
+        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(
+            encoding="utf-8").replace("<html", '<html data-cloud="true"', 1)
+        active = 2
+        joined = True
+        calls = []
+
+        def respond(route):
+            nonlocal active, joined
+            request = route.request
+            path = request.url.split("https://example.test", 1)[-1].split("?")[0]
+            if path == "/":
+                route.fulfill(content_type="text/html", body=html)
+                return
+            if path == "/session":
+                result = {"authenticated": True, "csrf": "synthetic-token"}
+            elif path == "/api/spaces":
+                spaces = [{"id": 1, "kind": "personal", "name": "Personal"}]
+                if joined:
+                    spaces.append({"id": 2, "kind": "shared", "name": "Household"})
+                result = {"active_space_id": active, "spaces": spaces}
+            elif path == "/api/spaces/members":
+                result = {"role": "member"}
+            elif path == "/api/spaces/leave":
+                self.assertEqual(request.headers.get("x-csrf-token"), "synthetic-token")
+                calls.append(request.post_data_json)
+                joined = False
+                active = 1
+                result = {"completed": True}
+            elif path.startswith("/api/"):
+                if not joined and request.headers.get("x-space-id") == "2":
+                    route.fulfill(status=400, content_type="application/json",
+                                  body=json.dumps({"error": "Space unavailable"}))
+                    return
+                result = {"dates": [], "accounts": {}} if path == "/api/networth" else []
+            else:
+                route.fulfill(status=404, body="")
+                return
+            route.fulfill(content_type="application/json", body=json.dumps(result))
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                context = browser.new_context(service_workers="block")
+                context.route("https://example.test/**", respond)
+                context.route("https://cdn.jsdelivr.net/**", lambda route: route.abort())
+                stale = context.new_page()
+                stale.goto("https://example.test/")
+                expect(stale.locator("#cloudSpaceSelect")).to_have_value("2")
+                stale.wait_for_function("cloudPending === 0")
+                page = context.new_page()
+                page.goto("https://example.test/")
+                expect(page.locator("#cloudSpaceSelect")).to_have_value("2")
+                page.get_by_role("button", name="Gestionar espacios").click()
+                expect(page.locator("#cloudLeave")).to_be_visible()
+                expect(page.locator("#cloudInviteForm")).to_be_hidden()
+                expect(page.get_by_role("button", name="Eliminar miembro")).to_have_count(0)
+                page.locator("#cloudLeave").click()
+                page.locator("#cloudMemberConfirm").get_by_role("button", name="Cancelar").click()
+                self.assertEqual(calls, [])
+                page.locator("#cloudLeave").click()
+                page.locator("#cloudMemberConfirmYes").click()
+                expect(page.locator("#cloudSpaceSelect")).to_have_value("1")
+                expect(page.locator("#cloudSpaceSelect option[value='2']")).to_have_count(0)
+                self.assertEqual(calls, [{"space_id": 2}])
+                stale.evaluate("api('summary').catch(() => null)")
+                expect(stale.locator("#dashboardWorthValue")).to_have_count(0)
+                expect(stale.get_by_text("El acceso al espacio ya no está disponible.")).to_be_visible()
+            finally:
+                browser.close()
