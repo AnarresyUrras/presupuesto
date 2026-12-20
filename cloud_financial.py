@@ -7,7 +7,7 @@ import sqlite3
 
 from app import financial_database
 from cloud_auth import COOKIE
-from cloud_config import cloud_database_path
+from cloud_config import cloud_database_path, authentication_database_path
 from spaces import SpaceStore
 from space_database import provision_space_database
 
@@ -59,9 +59,7 @@ def handle_financial(request, environ, method, path):
             return request.out({"error": "Invalid body length"}, status=400)
     try:
         cloud_path = cloud_database_path()
-        auth_path = cloud_path.with_name(cloud_path.name + ".auth.sqlite")
-        if auth_path.is_symlink() or auth_path.resolve() == cloud_path.resolve():
-            raise ValueError()
+        auth_path = authentication_database_path(cloud_path)
         store = SpaceStore(auth_path)
         cookie = SimpleCookie()
         cookie.load(environ.get("HTTP_COOKIE", ""))
