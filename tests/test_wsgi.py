@@ -69,8 +69,18 @@ class WSGITests(unittest.TestCase):
                     scripts = re.findall(rb"<script[^>]*>", response["body"])
                     self.assertEqual(scripts, [f'<script nonce="{nonce}">'.encode()])
                     self.assertIn("default-src 'none'", policy)
+                    self.assertIn("img-src 'self'", [part.strip() for part in policy.split(";")])
                     self.assertIn("frame-ancestors 'none'", policy)
                     self.assertEqual(response["headers"]["Cache-Control"], "no-store")
+
+    def test_login_icon_is_served_without_database(self):
+        with patch.object(app, "db", side_effect=AssertionError("Database accessed")):
+            login = self.request("/login", scheme="https")
+            self.assertIn(b'src="/icon-192.png"', login["body"])
+            icon = self.request("/icon-192.png", scheme="https")
+            self.assertEqual(icon["status"], "200 OK")
+            self.assertEqual(icon["headers"]["Content-Type"], "image/png")
+            self.assertEqual(icon["body"], (Path(app.BASE) / "icon-192.png").read_bytes())
 
     def test_financial_page_has_unique_script_nonces(self):
         nonces = set()
