@@ -71,6 +71,7 @@ class WSGIRequest(RequestHandlers):
 
 PUBLIC_STATIC = frozenset({
     "/vendor/chartjs/chart.umd.js",
+    "/frontend/styles.css",
     "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png",
     "/screenshot-mobile.png", "/screenshot-desktop.png", "/offline.html", "/sw.js",
 })
@@ -127,7 +128,7 @@ def application(environ, start_response):
             request.send_header(
                 "Content-Security-Policy",
                 f"default-src 'none'; script-src 'self' 'nonce-{nonce}'; "
-                "style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
+                "style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
                 "manifest-src 'self'; worker-src 'self'; base-uri 'none'; "
                 "form-action 'self'; frame-ancestors 'none'"
             )

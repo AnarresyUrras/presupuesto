@@ -470,6 +470,7 @@ class RequestHandlers:
         u = urlparse(self.path)
         q = parse_qs(u.query)
         static = {
+            '/frontend/styles.css': ('frontend/styles.css', 'text/css; charset=utf-8'),
             '/manifest.webmanifest': ('manifest.webmanifest', 'application/manifest+json'),
             '/icon.svg': ('icon.svg', 'image/svg+xml'),
             '/icon-192.png': ('icon-192.png', 'image/png'),
