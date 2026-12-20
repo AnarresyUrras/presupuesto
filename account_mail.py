@@ -2,13 +2,22 @@
 import json
 import logging
 import os
-from urllib.request import Request, urlopen
+from urllib.request import Request, HTTPRedirectHandler, build_opener
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 
 logger = logging.getLogger(__name__)
 
 BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+
+
+class NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def urlopen(request, timeout):
+    return build_opener(NoRedirectHandler()).open(request, timeout=timeout)
 
 
 def send_account_email(email, token, purpose):
