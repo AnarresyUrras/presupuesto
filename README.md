@@ -22,10 +22,16 @@ Open http://127.0.0.1:8766 if the browser does not open automatically. Never exp
 
 Keep financial records, backups and credentials outside version control.
 
+## Frontend architecture
+
+See [module boundaries and security considerations](docs/frontend-architecture.md).
+The application uses native ES modules and requires no frontend build.
+
 ## Validation
 
 ```bash
 python -m unittest discover -s tests -v
+npm test  # Node.js 24, no dependencies
 python -m pip install -r requirements-e2e.txt
 python -m playwright install chromium
 python -m unittest discover -s e2e -v

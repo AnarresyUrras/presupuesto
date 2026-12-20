@@ -6,6 +6,7 @@ import secrets
 from http import HTTPStatus
 from io import BytesIO
 from app import RequestHandlers, BASE
+from frontend_assets import FRONTEND_STATIC
 from pathlib import Path
 from cloud_auth import handle_auth
 from cloud_financial import financial_route, handle_financial
@@ -71,6 +72,7 @@ class WSGIRequest(RequestHandlers):
 
 PUBLIC_STATIC = frozenset({
     "/vendor/chartjs/chart.umd.js",
+    *FRONTEND_STATIC,
     "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png",
     "/screenshot-mobile.png", "/screenshot-desktop.png", "/offline.html", "/sw.js",
 })
@@ -121,13 +123,11 @@ def application(environ, start_response):
         else:
             page = (Path(BASE) / "index.html").read_text(encoding="utf-8")
             page = page.replace("<html", '<html data-cloud="true"', 1)
-            nonce = secrets.token_urlsafe(24)
-            page = page.replace("<script>", f'<script nonce="{nonce}">')
             request.out(page.encode("utf-8"), "text/html; charset=utf-8")
             request.send_header(
                 "Content-Security-Policy",
-                f"default-src 'none'; script-src 'self' 'nonce-{nonce}'; "
-                "style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
+                "default-src 'none'; script-src 'self'; "
+                "style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
                 "manifest-src 'self'; worker-src 'self'; base-uri 'none'; "
                 "form-action 'self'; frame-ancestors 'none'"
             )

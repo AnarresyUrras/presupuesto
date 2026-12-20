@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
+from frontend_assets import FRONTEND_STATIC
 import sqlite3, json, re, io, base64, os, subprocess, webbrowser, datetime, calendar, math, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -470,6 +471,7 @@ class RequestHandlers:
         u = urlparse(self.path)
         q = parse_qs(u.query)
         static = {
+            **FRONTEND_STATIC,
             '/manifest.webmanifest': ('manifest.webmanifest', 'application/manifest+json'),
             '/icon.svg': ('icon.svg', 'image/svg+xml'),
             '/icon-192.png': ('icon-192.png', 'image/png'),
