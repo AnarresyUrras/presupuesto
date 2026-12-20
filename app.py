@@ -633,6 +633,8 @@ class RequestHandlers:
                     c.executemany("INSERT INTO balance(date,account,amount,source) VALUES(?,?,?,'import')", bal)
                 return self.out({'n': len(rows), 'years': years, 'bal': len(bal)})
             elif p == '/api/wipe':
+                if b.get('scope') not in ('all', 'imports'):
+                    return self.out({'error': 'Ámbito de borrado inválido.'}, status=400)
                 c.execute("DELETE FROM tx" if b['scope'] == 'all' else
                           "DELETE FROM tx WHERE source LIKE 'resumen:%' OR source LIKE 'import:%'")
                 if b['scope'] == 'all':
