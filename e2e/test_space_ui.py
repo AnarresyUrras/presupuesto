@@ -100,3 +100,97 @@ class SpaceUI(unittest.TestCase):
                 self.assertIn(("2", "synthetic-token"), requests)
             finally:
                 browser.close()
+
+    def test_management_and_logout(self):
+        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(
+            encoding="utf-8").replace("<html", '<html data-cloud="true"', 1)
+        spaces = [{"id": 1, "kind": "personal", "name": "Personal"}]
+        active = 1
+        members = [{"id": 8, "email": "member@example.test"}]
+        invitations = []
+        calls = []
+
+        def respond(route):
+            nonlocal active
+            request = route.request
+            path = request.url.split("https://example.test", 1)[-1].split("?")[0]
+            if path in ("/", "/login"):
+                route.fulfill(content_type="text/html",
+                              body=html if path == "/" else "<h1>Login</h1>")
+                return
+            body = request.post_data_json if request.method == "POST" else {}
+            if request.method == "POST":
+                self.assertEqual(request.headers.get("x-csrf-token"), "synthetic-token")
+                calls.append((path, body))
+            if path == "/session":
+                result = {"authenticated": True, "csrf": "synthetic-token"}
+            elif path == "/api/spaces" and request.method == "GET":
+                result = {"active_space_id": active, "spaces": spaces}
+            elif path == "/api/spaces":
+                spaces.append({"id": 2, "kind": "shared", "name": body["name"]})
+                result = {"id": 2}
+            elif path == "/api/spaces/active":
+                active = body["space_id"]
+                result = {"active_space_id": active}
+            elif path == "/api/spaces/members":
+                result = {"role": "owner", "members": members, "invitations": invitations}
+            elif path == "/api/spaces/invite":
+                invitations.append({"email": body["email"], "expires": 9999999999})
+                result = {"accepted": True}
+            elif path == "/api/spaces/revoke":
+                invitations.clear()
+                result = {"completed": True}
+            elif path == "/api/spaces/remove-member":
+                members.clear()
+                result = {"completed": True}
+            elif path == "/logout":
+                result = {"authenticated": False}
+            elif path.startswith("/api/"):
+                result = {"dates": [], "accounts": {}} if path == "/api/networth" else []
+            else:
+                route.fulfill(status=404, body="")
+                return
+            route.fulfill(content_type="application/json", body=json.dumps(result))
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                context = browser.new_context(service_workers="block")
+                context.route("https://example.test/**", respond)
+                context.route("https://cdn.jsdelivr.net/**", lambda route: route.abort())
+                page = context.new_page()
+                page.goto("https://example.test/")
+                expect(page.locator("#cloudSpaceSelect")).to_have_value("1")
+                page.wait_for_function("cloudPending === 0")
+                page.get_by_role("button", name="Gestionar espacios").click()
+                page.locator("#cloudSpaceName").fill("Household")
+                page.get_by_role("button", name="Crear espacio").click()
+                expect(page.locator("#cloudSpaceSelect option[value='2']")).to_have_text("Household · Compartido")
+                expect(page.locator("#cloudSpaceSelect")).to_have_value("1")
+                page.wait_for_function("cloudPending === 0")
+                page.locator("#cloudSpaceSelect").select_option("2")
+                expect(page.locator("#cloudSpaceSelect")).to_have_value("2")
+                expect(page.locator("#dashboardWorthValue")).to_be_visible()
+                page.get_by_role("button", name="Gestionar espacios").click()
+                expect(page.locator("#cloudMemberList")).to_contain_text("member@example.test")
+                page.locator("#cloudInviteEmail").fill("guest@example.test")
+                page.get_by_role("button", name="Enviar invitación").click()
+                expect(page.locator("#cloudInvitationList")).to_contain_text("guest@example.test")
+                page.wait_for_function("!cloudMembershipBusy && cloudManagementPending === 0")
+                page.get_by_role("button", name="Revocar invitación").click()
+                page.locator("#cloudMemberConfirm").get_by_role("button", name="Cancelar").click()
+                self.assertFalse(any(path == "/api/spaces/revoke" for path, _ in calls))
+                page.get_by_role("button", name="Revocar invitación").click()
+                page.locator("#cloudMemberConfirmYes").click()
+                expect(page.locator("#cloudInvitationList")).not_to_contain_text("guest@example.test")
+                page.wait_for_function("!cloudMembershipBusy && cloudManagementPending === 0")
+                page.get_by_role("button", name="Eliminar miembro").click()
+                page.locator("#cloudMemberConfirmYes").click()
+                expect(page.locator("#cloudMemberList")).not_to_contain_text("member@example.test")
+                page.wait_for_function("!cloudMembershipBusy && cloudManagementPending === 0 && cloudPending === 0")
+                page.locator("#cloudLogout").click()
+                page.wait_for_url("https://example.test/login")
+                self.assertIn(("/logout", {}), calls)
+                self.assertIn(("/api/spaces/remove-member", {"space_id": 2, "member_id": 8}), calls)
+            finally:
+                browser.close()
