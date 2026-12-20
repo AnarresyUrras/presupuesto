@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -51,6 +52,25 @@ class WSGITests(unittest.TestCase):
             self.assertIn(b"Chart.js v4.4.1", expected)
             self.assertEqual(self.request("/vendor/chartjs/LICENSE.md", scheme="https")["status"],
                              "503 Service Unavailable")
+
+    def test_account_pages_have_unique_script_nonces(self):
+        nonces = set()
+        for path in ("/login", "/forgot", "/resend", "/verify", "/reset", "/invite"):
+            for _ in range(2):
+                with self.subTest(path=path):
+                    response = self.request(path, scheme="https")
+                    self.assertEqual(response["status"], "200 OK")
+                    policy = response["headers"]["Content-Security-Policy"]
+                    match = re.search(r"script-src 'nonce-([A-Za-z0-9_-]+)';", policy)
+                    self.assertIsNotNone(match)
+                    nonce = match.group(1)
+                    self.assertNotIn(nonce, nonces)
+                    nonces.add(nonce)
+                    scripts = re.findall(rb"<script[^>]*>", response["body"])
+                    self.assertEqual(scripts, [f'<script nonce="{nonce}">'.encode()])
+                    self.assertIn("default-src 'none'", policy)
+                    self.assertIn("frame-ancestors 'none'", policy)
+                    self.assertEqual(response["headers"]["Cache-Control"], "no-store")
 
     def test_financial_access_is_disabled(self):
         with patch.object(app, "db", side_effect=AssertionError("Database accessed")):
