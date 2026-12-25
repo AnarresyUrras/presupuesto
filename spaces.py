@@ -153,7 +153,7 @@ class SpaceStore(UserStore):
             return {"spaces": rows, "active_space_id": active}
 
     @contextmanager
-    def authorized_financial_space(self, token, space_id):
+    def authorized_financial_space(self, token, space_id, *, require_shared=False):
         """Serialize financial access with membership and session revocation."""
         if type(space_id) is not int or not 0 < space_id <= 9223372036854775807:
             raise ValueError("Space unavailable")
@@ -163,4 +163,6 @@ class SpaceStore(UserStore):
             role = self._space_role(conn, user_id, space_id)
             if role is None:
                 raise ValueError("Space unavailable")
+            if require_shared and not conn.execute("SELECT 1 FROM spaces WHERE id=? AND kind='shared'", (space_id,)).fetchone():
+                raise ValueError("Shared space required")
             yield role

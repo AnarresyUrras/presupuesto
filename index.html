@@ -53,7 +53,16 @@
 </section>
 
 <section id="m" hidden aria-labelledby="heading-m">
- <div class="movement-heading"><h1 id="heading-m">Movimientos</h1><button class="b" data-handler-click="23" aria-label="Nuevo movimiento">+</button></div>
+ <div class="movement-heading"><h1 id="heading-m">Movimientos</h1><div class="row"><button id="n26Open" class="b" hidden>Importar N26</button><button class="b" data-handler-click="23" aria-label="Nuevo movimiento">+</button></div></div>
+ <dialog id="n26Dialog" aria-labelledby="n26Title"><div class="movement-heading"><h2 id="n26Title">Importar extracto N26</h2><button class="b" id="n26Close" aria-label="Cerrar importación">✕</button></div>
+ <form id="n26PreviewForm" class="card n26-form">
+  <label>Cuenta del espacio<select id="n26Account" required><option value="">Selecciona una cuenta bancaria</option></select></label>
+  <label>Archivo CSV de N26<input id="n26File" type="file" accept=".csv,text/csv" required></label>
+  <p class="mu">Elige el CSV de actividad de la cuenta conjunta. Se leerá sin guardar el archivo ni los IBAN.</p>
+  <button class="b" type="submit" id="n26Preview">Revisar movimientos</button>
+ </form>
+ <section id="n26Review" hidden aria-label="Revisión de movimientos"><p id="n26Summary" role="status"></p><p id="n26Warnings" class="mu"></p><div class="row"><button id="n26SelectNew" class="b" type="button">Seleccionar nuevos</button><button id="n26Clear" class="b" type="button">Quitar selección</button></div><div id="n26Rows" class="n26-rows"></div><p id="n26Selection" role="status"></p><button class="b" id="n26Confirm" type="button" disabled>Importar seleccionados</button></section><p id="n26Error" role="alert"></p></dialog>
+ <p id="n26Success" role="status" hidden></p>
 <dialog id="movementForm" aria-labelledby="movementFormTitle"><div class="movement-heading"><h2 id="movementFormTitle">Nuevo movimiento</h2><button class="b" data-handler-click="24" aria-label="Cerrar">✕</button></div><div class="card row movement-fields">
   <input id="fd" type="date"><select id="fk" data-handler-change="25"><option>gasto</option><option>ingreso</option><option>ahorro</option><option value="goal_in">Aportar a objetivo</option><option value="goal_out">Retirar de objetivo</option></select><select id="movementGoal" hidden aria-label="Objetivo" data-handler-change="26"></select><p id="movementGoalLimit" class="mu" hidden></p>
   <input id="fc" list="dl" placeholder="Categoría"><input id="fn" placeholder="Concepto" size="24"><input id="ft" placeholder="Etiquetas (coma)" size="14"><input id="fx" list="da" value="" size="7" required placeholder="Cuenta" aria-label="Cuenta"><input id="fy" list="da" placeholder="Cuenta destino" aria-label="Cuenta destino" hidden><datalist id="da"></datalist><span id="txerror" role="alert"></span>

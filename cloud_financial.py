@@ -10,6 +10,9 @@ from cloud_auth import COOKIE
 from cloud_config import cloud_database_path, authentication_database_path
 from spaces import SpaceStore
 from space_database import provision_space_database
+from n26_import import handle_n26
+
+N26_ROUTES = frozenset(("/api/n26/preview", "/api/n26/commit"))
 
 GET_ROUTES = frozenset("/api/" + name for name in (
     "summary", "tx", "cats", "tags", "unassigned", "networth", "budget",
@@ -22,7 +25,7 @@ POST_ROUTES = frozenset("/api/" + name for name in (
 
 def financial_route(method, path):
     return ((method == "GET" and path in GET_ROUTES)
-            or (method == "POST" and path in POST_ROUTES)
+            or (method == "POST" and path in POST_ROUTES | N26_ROUTES)
             or (method == "PUT" and re.fullmatch(r"/api/tx/[0-9]+", path))
             or (method == "DELETE" and re.fullmatch(
                 r"/api/(tx|balance|rule|goal|rec|valuation)/[0-9]+", path)))
@@ -53,7 +56,7 @@ def handle_financial(request, environ, method, path):
             return request.out({"error": "JSON required"}, status=415)
         try:
             length = int(environ.get("CONTENT_LENGTH") or "0")
-            if not 0 < length <= (8 * 1024 * 1024 if path == "/api/import" else 65536):
+            if not 0 < length <= (8 * 1024 * 1024 if path == "/api/import" or path in N26_ROUTES else 65536):
                 raise ValueError()
         except ValueError:
             return request.out({"error": "Invalid body length"}, status=400)
@@ -75,9 +78,11 @@ def handle_financial(request, environ, method, path):
         supplied = environ.get("HTTP_X_CSRF_TOKEN", "")
         if not supplied.isascii() or not hmac.compare_digest(session[1], supplied):
             return request.out({"error": "Invalid CSRF token"}, status=403)
-        with store.authorized_financial_space(token, space_id):
+        with store.authorized_financial_space(token, space_id, require_shared=path in N26_ROUTES):
             database = provision_space_database(cloud_path, space_id)
             with financial_database(database):
+                if path in N26_ROUTES:
+                    return handle_n26(request, path)
                 getattr(request, "do_" + method)()
     except (ValueError, CookieError):
         return request.out({"error": "Space or request unavailable"}, status=400)
