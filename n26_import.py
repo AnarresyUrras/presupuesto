@@ -116,7 +116,7 @@ def parse_statement(encoded):
         counts[identity] += 1
         source = f"{PREFIX}{identity}:{counts[identity]}"
         concept = " · ".join(dict.fromkeys(x for x in (partner, reference) if x)) or transaction_type
-        rows.append(dict(key=source, date=date, cents=cents, concept=concept, transaction_type=transaction_type))
+        rows.append(dict(key=source, date=date, cents=cents, concept=concept, transaction_type=transaction_type, merchant=canonical(partner)))
     if not rows or len(statement_accounts)>1:
         raise ValueError("Empty or multi-account CSV")
     return rows, next(iter(statement_accounts), None)
@@ -168,7 +168,21 @@ def plan(conn, account, encoded):
         effect = account_effect(existing, target)
         if effect:
             candidates[(existing['date'], effect)].append(existing)
-    result = []
+    remembered = {r['pattern'][len(app.N26_MERCHANT_RULE_PREFIX):]:r['category']
+                  for r in conn.execute("SELECT pattern,category FROM rule WHERE pattern LIKE ? ORDER BY id",
+                                        (app.N26_MERCHANT_RULE_PREFIX+'%',)) if r['category']}
+    # When a partially classified statement is uploaded again, use only its
+    # exact previously imported N26 rows and their current categories. Never
+    # infer from ambiguous manual matches or free-text descriptions.
+    prior_categories=defaultdict(set)
+    for row in parsed:
+        if not row['merchant']:
+            continue
+        for prev in previous_sources.get(row['key'], []):
+            category=clean(prev['category'] or '')
+            if target in {canonical(prev['account'] or ''),canonical(prev['dest'] or '')} and category and category!='Sin categoría':
+                prior_categories[row['merchant']].add(category)
+    result, legacy_rows = [], []
     for row in parsed:
         prior = previous_sources.get(row['key'], [])
         if prior and any(target not in {canonical(x['account'] or ''), canonical(x['dest'] or '')} for x in prior):
@@ -178,9 +192,18 @@ def plan(conn, account, encoded):
         possible = [dict(id=x['id'], concept=x['concept'] or '', category=x['category'] or '')
                     for x in candidates[(row['date'],row['cents'])]
                     if not (x['source'] or '').startswith(row['key'].rsplit(':',1)[0]+':')]
-        category,tags = app.apply_rules(conn,row['concept'],'','')
-        result.append(dict(**row, status='duplicate' if prior else 'possible' if possible else 'new',
-                           candidates=possible[:5], candidate_count=len(possible), category=category, tags=tags))
+        learned = remembered.get(row['merchant']) if row['merchant'] else None
+        previous=prior_categories.get(row['merchant'],set())
+        inferred=next(iter(previous)) if not learned and len(previous)==1 else None
+        legacy_category,tags = app.apply_rules(conn,row['concept'],'','')
+        status='duplicate' if prior else 'possible' if possible else 'new'
+        metadata=dict(status=status,candidates=possible[:5],candidate_count=len(possible))
+        legacy_rows.append(dict(**{k:v for k,v in row.items() if k!='merchant'},**metadata,category=legacy_category,tags=tags))
+        category=learned or inferred or legacy_category
+        if prior:
+            # The duplicate is already stored, so display its actual category.
+            category=prior[0]['category'] or 'Sin categoría'
+        result.append(dict(**row, **metadata,category=category,tags=tags,remembered=bool(learned),inferred=bool(inferred)))
     dates = {row['date'] for row in parsed}
     same_day = sorted({r[0] for r in conn.execute("SELECT date,account FROM balance")
                        if canonical(r[1] or '')==target and r[0] in dates})
@@ -188,6 +211,10 @@ def plan(conn, account, encoded):
                    same_day_snapshots=same_day,
                    aggregate_overlap=bool(conn.execute("SELECT 1 FROM tx WHERE source LIKE 'resumen:%' AND substr(date,1,7) BETWEEN ? AND ? LIMIT 1",
                         (min(r['date'][:7] for r in parsed),max(r['date'][:7] for r in parsed))).fetchone()))
+    # Preserve the old confirmation protocol for a review that is already
+    # open during deployment. Its exact old deduplication state still has to
+    # match, and it cannot create learned suggestions without a new opt-in.
+    summary['legacy_review_id'] = digest({**summary,'rows':legacy_rows})
     summary['review_id'] = digest(summary)
     return summary
 
@@ -205,16 +232,19 @@ def handle_n26(request, path):
             review = plan(conn,body['account'],body['data'])
             if path.endswith('/preview'):
                 return request.out(review)
-            if body['review_id']!=review['review_id']:
-                return request.out({'error':'Los movimientos han cambiado. Revisa de nuevo el extracto.'},status=409)
             selected=body['selected']
             if not isinstance(selected,list) or not selected or len(selected)>MAX_ROWS:
                 raise ValueError("Invalid selection")
+            legacy = all(isinstance(choice,dict) and 'remember' not in choice for choice in selected)
+            if body['review_id']!=review['review_id'] and not (legacy and body['review_id']==review['legacy_review_id']):
+                return request.out({'error':'Los movimientos han cambiado. Revisa de nuevo el extracto.'},status=409)
             by_key={r['key']:r for r in review['rows']}
             seen=set()
             prepared=[]
+            learn=defaultdict(set)
             for choice in selected:
-                if (not isinstance(choice,dict) or set(choice)!={'key','category','allow_possible'} or
+                if (not isinstance(choice,dict) or set(choice) not in ({'key','category','allow_possible'},{'key','category','allow_possible','remember'}) or
+                    type(choice.get('remember',False)) is not bool or
                     not isinstance(choice['key'],str) or not isinstance(choice['category'],str) or len(choice['category'])>120 or
                     type(choice['allow_possible']) is not bool):
                     raise ValueError("Invalid selection")
@@ -223,6 +253,8 @@ def handle_n26(request, path):
                     raise ValueError("Duplicate or ambiguous selection")
                 seen.add(choice['key'])
                 category=clean(choice['category']) or 'Sin categoría'
+                if choice.get('remember') and row['merchant'] and category!='Sin categoría':
+                    learn[row['merchant']].add(category)
                 prepared.append((row['date'],'ingreso' if row['cents']>0 else 'gasto',category,row['concept'],abs(row['cents'])/100,
                                  row['key'],row['tags'],review['account']))
             before=app.reservation_shortfalls(conn)
@@ -233,8 +265,23 @@ def handle_n26(request, path):
             if app.worsens_reservations(conn,before):
                 conn.rollback()
                 return request.out({'error':'Libera primero el dinero reservado para objetivos.'},status=400)
+            saved,conflicts=0,0
+            for merchant,categories in learn.items():
+                if len(categories)!=1:
+                    # No guessing when two selected entries propose different
+                    # categories for the same merchant. Keep any previous rule.
+                    conflicts+=1
+                    continue
+                pattern=app.N26_MERCHANT_RULE_PREFIX+merchant
+                category=next(iter(categories))
+                existing=conn.execute('SELECT id FROM rule WHERE pattern=? ORDER BY id',(pattern,)).fetchall()
+                if existing:
+                    conn.execute('UPDATE rule SET category=? WHERE pattern=?',(category,pattern))
+                else:
+                    conn.execute("INSERT INTO rule(pattern,category,tags) VALUES(?,?,'')",(pattern,category))
+                saved+=1
             conn.commit()
-            return request.out({'imported':len(prepared),'last_month':max(x[0][:7] for x in prepared)})
+            return request.out({'imported':len(prepared),'last_month':max(x[0][:7] for x in prepared),'remembered':saved,'suggestion_conflicts':conflicts})
     except (ValueError,TypeError,KeyError,csv.Error,UnicodeError,OverflowError):
         # Never echo statement data, raw content or parsing exception text.
         return request.out({'error':'CSV de N26 o selección no válidos. Comprueba el formato, la cuenta y los posibles duplicados.'},status=400)

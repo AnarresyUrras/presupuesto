@@ -15,6 +15,6 @@ export function settingsHome(){$('#settingsHub').hidden=false;$('#heading-i').hi
 export function openSettings(id){settingsHome();$('#settingsHub').hidden=true;$('#heading-i').hidden=true;$('#settings-'+id).hidden=false;window.scrollTo(0,0);}
 export function settings(){settingsHome();cats();rules();recs();}
 export function deleteSettingsItem(type,id){askSettings(type==='rec'?'¿Eliminar el movimiento recurrente y sus ocurrencias desde este mes?':'¿Eliminar esta regla automática?',async()=>{const r=await D(type,id);if(r.error)throw Error(r.error);await (type==='rec'?recs():rules());});}
-async function rules(){const R=await api('rule');$('#rr').innerHTML=R.map(r=>`<div class="row" style="margin:4px 0">«${esc(r.pattern)}» → <b>${esc(r.category||'—')}</b> <small>${esc(r.tags||'')}</small>${X('rule',r.id)}</div>`).join('');}
+async function rules(){const R=await api('rule');$('#rr').innerHTML=R.map(r=>`<div class="row" style="margin:4px 0">«${esc(r.pattern.startsWith('n26-merchant:')?'N26 · '+r.pattern.slice(13):r.pattern)}» → <b>${esc(r.category||'—')}</b> <small>${esc(r.tags||'')}</small>${X('rule',r.id)}</div>`).join('');}
 export async function addRule(){const b={pattern:$('#rp').value.trim(),category:$('#rc').value.trim(),tags:$('#rt').value.replace(/\s*,\s*/g,',').trim()};if(!b.pattern||(!b.category&&!b.tags))return;await Q('rule',b);$('#rp').value=$('#rc').value=$('#rt').value='';rules();}
 export async function applyRules(){const r=await Q('apply_rules',{});$('#settingsStatus-rules').textContent=`Reglas aplicadas a ${r.n} movimientos.`;}
