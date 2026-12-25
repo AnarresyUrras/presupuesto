@@ -283,8 +283,14 @@ def init():
         c.execute("CREATE TABLE IF NOT EXISTS acct(name TEXT PRIMARY KEY, locked INTEGER DEFAULT 0)")
 
 
+N26_MERCHANT_RULE_PREFIX = 'n26-merchant:'
+
+
 def apply_rules(c, concept, category, tags):
     for r in c.execute("SELECT * FROM rule ORDER BY id").fetchall():
+        # Exact merchant suggestions belong exclusively to N26 imports.
+        if r['pattern'].startswith(N26_MERCHANT_RULE_PREFIX):
+            continue
         if r['pattern'].lower() in (concept or '').lower():
             if not category or category == 'Sin categoría':
                 category = r['category'] or category
@@ -756,6 +762,8 @@ class RequestHandlers:
                 if not isinstance(old, str) or not isinstance(new, str) or not new.strip():
                     return self.out({'error': 'Categoría inválida.'}, status=400)
                 c.execute("UPDATE tx SET category=? WHERE category=?", (new.strip(), old))
+                c.execute("UPDATE rule SET category=? WHERE category=? AND pattern LIKE ?",
+                          (new.strip(), old, N26_MERCHANT_RULE_PREFIX + '%'))
         self.out({'ok': 1})
 
     def do_DELETE(self):

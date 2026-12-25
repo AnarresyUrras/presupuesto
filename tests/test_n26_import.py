@@ -89,6 +89,40 @@ class N26ImportTests(unittest.TestCase):
         self.assertEqual(self.commit(data,review)[0],409)
         _,new_review=self.preview(data);choice={'key':new_review['rows'][0]['key'],'category':'Food','allow_possible':True};self.assertEqual(self.commit(data,new_review,[choice])[0],200)
         self.assertEqual(self.preview(data,'other')[0],400)
+    def test_remember_exact_merchant_only_after_confirm_and_rename(self):
+        data=encode([row(partner="Rewe"),row('-5',partner="Other shop")]);_,review=self.preview(data)
+        with app.db() as c:self.assertEqual(c.execute("SELECT count(*) FROM rule WHERE pattern LIKE 'n26-merchant:%'").fetchone()[0],0)
+        choice=[{'key':r['key'],'category':'Supermarkt','allow_possible':False,'remember':r['merchant']=='rewe'} for r in review['rows']]
+        status,result=self.commit(data,review,choice);self.assertEqual(status,200);self.assertEqual(result['remembered'],1)
+        next_data=encode([row('-7',date='2026-12-03',partner=' REWE '),row('-8',date='2026-12-03',partner='REWE City'),row('-9',date='2026-12-03',partner='Other shop')])
+        _,next_review=self.preview(next_data)
+        self.assertEqual([x['category'] for x in next_review['rows']],['Supermarkt','Sin categoría','Sin categoría'])
+        self.assertTrue(next_review['rows'][0]['remembered'])
+        with app.db() as c:
+            self.assertEqual(app.apply_rules(c,'REWE market','','')[0],'Sin categoría')
+            self.assertEqual(app.apply_rules(c,'n26-merchant:rewe','','')[0],'Sin categoría')
+        class RenameRequest(app.RequestHandlers):
+            path='/api/rename'
+            def body(self):return {'old':'Supermarkt','new':'Groceries'}
+            def out(self,data,status=200):self.result=(status,data)
+        request=RenameRequest();request.do_POST();self.assertEqual(request.result[0],200)
+        self.assertEqual(self.preview(next_data)[1]['rows'][0]['category'],'Groceries')
+    def test_partial_old_import_suggests_unclassified_rows_on_reupload(self):
+        data=encode([row(partner='REWE'),row('-10',date='2026-12-03',partner='rewe'),row('-4',partner='Different')]);_,review=self.preview(data)
+        # An already open page uses the old protocol/hash and has no remember field.
+        old=review['legacy_review_id'];selection=[{'key':review['rows'][0]['key'],'category':'Supermarkt','allow_possible':False}]
+        result=handle_n26(Request({'account':'cash','data':data,'review_id':old,'selected':selection}),'/api/n26/commit');self.assertEqual(result[0],200)
+        _,again=self.preview(data);self.assertEqual([r['status'] for r in again['rows']],['duplicate','new','new'])
+        self.assertEqual([r['category'] for r in again['rows']],['Supermarkt','Supermarkt','Sin categoría']);self.assertTrue(again['rows'][1]['inferred'])
+        second=again['rows'][1];self.assertEqual(self.commit(data,again,[{'key':second['key'],'category':second['category'],'allow_possible':False,'remember':True}])[1]['remembered'],1)
+        self.assertEqual(len(self.tx()),2)
+    def test_conflicting_explicit_categories_do_not_overwrite_learned_rule(self):
+        with app.db() as c:c.execute("INSERT INTO rule(pattern,category,tags) VALUES('n26-merchant:rewe','Old category','')")
+        data=encode([row(partner='REWE'),row('-10',partner='REWE')]);_,review=self.preview(data)
+        selected=[{'key':r['key'],'category':category,'allow_possible':False,'remember':True} for r,category in zip(review['rows'],['Food','Household'])]
+        status,result=self.commit(data,review,selected);self.assertEqual(status,200);self.assertEqual(result['suggestion_conflicts'],1);self.assertEqual(result['remembered'],0)
+        with app.db() as c:self.assertEqual(c.execute("SELECT category FROM rule WHERE pattern='n26-merchant:rewe'").fetchone()[0],'Old category')
+
     def test_two_simultaneous_confirmations_only_import_once(self):
         data=encode([row()]);_,review=self.preview(data);barrier=Barrier(2)
         def worker(_):
