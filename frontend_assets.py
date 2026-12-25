@@ -13,6 +13,7 @@ FRONTEND_STATIC = {
     '/frontend/features/budgets.js': ('frontend/features/budgets.js', 'application/javascript'),
     '/frontend/features/dashboard.js': ('frontend/features/dashboard.js', 'application/javascript'),
     '/frontend/features/goals.js': ('frontend/features/goals.js', 'application/javascript'),
+    '/frontend/features/n26-import.js': ('frontend/features/n26-import.js', 'application/javascript'),
     '/frontend/features/movements.js': ('frontend/features/movements.js', 'application/javascript'),
     '/frontend/features/net-worth.js': ('frontend/features/net-worth.js', 'application/javascript'),
     '/frontend/features/recurring.js': ('frontend/features/recurring.js', 'application/javascript'),

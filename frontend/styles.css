@@ -125,3 +125,14 @@ table{font-size:14px}
 #cloudSpaceBar{margin:0 0 12px;padding:12px;border-radius:12px;background:#eee7d7;color:#292c34}
 #cloudSpaceBar select{width:100%;min-height:44px;margin-top:4px}
 #cloudSpaceError{color:#b44b53;margin:4px 0}
+
+/* Shared-space N26 statement review. */
+.n26-form,.n26-rows,.n26-row{display:grid;gap:.65rem;min-width:0}
+.n26-form label,.n26-row label:not(.n26-choice){display:grid;gap:.3rem;min-width:0}
+.n26-form input,.n26-form select,.n26-row input:not([type=checkbox]){width:100%;min-width:0;box-sizing:border-box}
+.n26-row{overflow-wrap:anywhere;margin:.55rem 0}
+.n26-choice{display:flex;align-items:flex-start;gap:.6rem;font-weight:600;min-width:0}
+.n26-choice input{width:auto;flex:0 0 auto;margin-top:.25rem}
+#n26Dialog{width:min(94vw,640px);max-height:90dvh;overflow-y:auto}
+#n26Warnings{white-space:normal;overflow-wrap:anywhere}
+#n26Open{white-space:nowrap}

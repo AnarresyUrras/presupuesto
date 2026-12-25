@@ -146,6 +146,29 @@ class CloudFinancialTests(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["t"], amount)
 
+    def test_n26_import_is_shared_only_and_atomic_across_member_sessions(self):
+        header='"Booking Date","Value Date","Partner Name","Partner Iban",Type,"Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"\n'
+        csv=header+'2026-12-01,2026-12-01,Synthetic shop,,Card Payment,Fixture,Shared,-12.50,,,\n'
+        body={"account":"joint","data":base64.b64encode(csv.encode()).decode()}
+        self.assertEqual(self.request("POST","/api/n26/preview",self.personal[0],body=body)[0],400)
+        self.assertEqual(self.request("POST","/api/n26/preview",self.shared,user=1,body=body)[0],400)
+        self.assertEqual(self.request("POST","/api/n26/preview",self.shared,body=body,csrf=False)[0],403)
+        self.assertFalse(self.cloud.with_name(self.cloud.name + ".spaces").exists())
+        self.assertEqual(self.request("POST","/api/account_type",self.shared,body={"name":"joint","kind":"cash"})[0],200)
+        # The registered owner and accepted member share the same statement review.
+        owner,member=(session[0] for session in self.sessions)
+        invite=self.store.issue_invitation(owner,self.shared,"bob@example.test")
+        self.store.accept_invitation(member,invite)
+        st,preview=self.request("POST","/api/n26/preview",self.shared,user=1,body=body)
+        self.assertEqual(st,200,preview)
+        commit={**body,"review_id":preview['review_id'],"selected":[{"key":preview['rows'][0]['key'],"category":"Groceries","allow_possible":False}]}
+        self.assertEqual(self.request("POST","/api/n26/commit",self.shared,user=1,body=commit)[0],200)
+        self.assertEqual(self.request("POST","/api/n26/commit",self.shared,body=commit)[0],409)
+        self.assertEqual(len(self.request("GET","/api/tx",self.shared,query="month=2026-12")[1]),1)
+        self.assertEqual(self.request("GET","/api/tx",self.personal[0],query="month=2026-12")[1],[])
+        self.store.remove_member(owner,self.shared,self.users[1])
+        self.assertEqual(self.request("POST","/api/n26/preview",self.shared,user=1,body=body)[0],400)
+
     def test_recurring_generation_and_deletion_are_space_local(self):
         month = datetime.date.today().strftime("%Y-%m")
         for user, amount in enumerate((100, 200)):

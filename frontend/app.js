@@ -8,6 +8,7 @@ import { budget } from './features/budgets.js';
 import { patri } from './features/net-worth.js';
 import { goals } from './features/goals.js';
 import { settings } from './features/settings.js';
+import { initializeN26Import } from './features/n26-import.js';
 import { bindEvents } from './events.js';
 
 initializeDashboardControls();
@@ -21,6 +22,7 @@ bindEvents();
 
 async function initializeFinancialUi() {
     if (!await initializeSpaces()) return;
+    initializeN26Import();
     movementAccounts();
     tab('d');
 }
